@@ -343,3 +343,50 @@ bool win_pick_save_txt(void *hwnd_ptr,
     int n = WideCharToMultiByte(CP_UTF8, 0, wpath, -1, out_path_utf8, (int)out_cap, NULL, NULL);
     return n > 0;
 }
+
+bool win_get_auto_start(void) {
+    HKEY hk = NULL;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER,
+                      L"Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+                      0, KEY_QUERY_VALUE, &hk) != ERROR_SUCCESS) {
+        return false;
+    }
+    DWORD type = 0;
+    DWORD size = 0;
+    LSTATUS st = RegQueryValueExW(hk, L"DownloadThat", NULL, &type, NULL, &size);
+    RegCloseKey(hk);
+    return (st == ERROR_SUCCESS &&
+            (type == REG_SZ || type == REG_EXPAND_SZ) &&
+            size > sizeof(wchar_t));
+}
+
+bool win_set_auto_start(bool enable) {
+    HKEY hk = NULL;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER,
+                      L"Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+                      0, KEY_SET_VALUE, &hk) != ERROR_SUCCESS) {
+        return false;
+    }
+    LSTATUS st;
+    if (enable) {
+        wchar_t exe_path[MAX_PATH];
+        DWORD len = GetModuleFileNameW(NULL, exe_path, MAX_PATH);
+        if (len == 0 || len >= MAX_PATH) {
+            RegCloseKey(hk);
+            return false;
+        }
+        wchar_t cmd[MAX_PATH + 32];
+        int n = swprintf_s(cmd, sizeof(cmd) / sizeof(cmd[0]), L"\"%ls\" --tray", exe_path);
+        if (n <= 0) {
+            RegCloseKey(hk);
+            return false;
+        }
+        DWORD bytes = (DWORD)((wcslen(cmd) + 1) * sizeof(wchar_t));
+        st = RegSetValueExW(hk, L"DownloadThat", 0, REG_SZ, (const BYTE *)cmd, bytes);
+    } else {
+        st = RegDeleteValueW(hk, L"DownloadThat");
+        if (st == ERROR_FILE_NOT_FOUND) st = ERROR_SUCCESS;
+    }
+    RegCloseKey(hk);
+    return (st == ERROR_SUCCESS);
+}

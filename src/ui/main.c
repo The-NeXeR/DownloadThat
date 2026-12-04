@@ -32,6 +32,7 @@ static void pull_settings_draft(const DtSnapshot *snap) {
     app.proxy_user_len    = (int)strlen(app.cfg_draft.proxy_user);
     app.proxy_pass_len    = (int)strlen(app.cfg_draft.proxy_pass);
     app.cookie_val_len    = (int)strlen(app.cfg_draft.cookie_value);
+    app.auto_start_enabled = win_get_auto_start();
     app.cfg_loaded = true;
 }
 
@@ -121,6 +122,7 @@ static void draw_sidebar(const DtSnapshot *snap) {
                         } else {
                             app.prev_page = app.page;
                             app.page = UI_PAGE_SETTINGS;
+                            app.auto_start_enabled = win_get_auto_start();
                         }
                     }
                 }
@@ -404,7 +406,15 @@ static void draw_bottom_bar(DtEngine *engine, const DtSnapshot *snap) {
 }
 
 int main(int argc, char **argv) {
-    const char *screenshot_path = (argc >= 3 && strcmp(argv[1], "--screenshot") == 0) ? argv[2] : NULL;
+    const char *screenshot_path = NULL;
+    bool start_in_tray = false;
+    for (int i = 1; i < argc; ++i) {
+        if (strcmp(argv[i], "--screenshot") == 0 && i + 1 < argc) {
+            screenshot_path = argv[++i];
+        } else if (strcmp(argv[i], "--tray") == 0) {
+            start_in_tray = true;
+        }
+    }
 
     bool own_instance_lock = false;
     if (!screenshot_path) {
@@ -450,7 +460,11 @@ int main(int argc, char **argv) {
     Clay_SetMeasureTextFunction(measure_text_utf8, ui_fonts);
 
     scratch = scratch_init(256 * 1024);
-    ClearWindowState(FLAG_WINDOW_HIDDEN);
+    if (start_in_tray && !screenshot_path) {
+        tray_hide_window();
+    } else {
+        ClearWindowState(FLAG_WINDOW_HIDDEN);
+    }
 
     int frame_num = 0;
     while (!WindowShouldClose() && !app.should_quit) {
@@ -471,6 +485,7 @@ int main(int argc, char **argv) {
 
         DtTrayAction tray_act = (DtTrayAction)tray_next_action();
         if (tray_act == DT_TRAY_ACT_OPEN) {
+            ClearWindowState(FLAG_WINDOW_HIDDEN);
             tray_restore_window();
         } else if (tray_act == DT_TRAY_ACT_PAUSE_ALL) {
             dt_pause_all(engine);
@@ -478,6 +493,7 @@ int main(int argc, char **argv) {
             dt_resume_all(engine);
         } else if (tray_act == DT_TRAY_ACT_EXIT) {
             if (snap->counts.active > 0) {
+                ClearWindowState(FLAG_WINDOW_HIDDEN);
                 tray_restore_window();
                 app.quit_prompt_open = true;
             } else {
@@ -486,6 +502,7 @@ int main(int argc, char **argv) {
             }
         }
         if (tray_pop_close_prompt()) {
+            ClearWindowState(FLAG_WINDOW_HIDDEN);
             tray_restore_window();
             app.quit_prompt_open = true;
         }
@@ -562,6 +579,7 @@ int main(int argc, char **argv) {
             } else {
                 app.prev_page = app.page;
                 app.page = UI_PAGE_SETTINGS;
+                app.auto_start_enabled = win_get_auto_start();
             }
         }
 

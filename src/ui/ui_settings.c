@@ -168,6 +168,20 @@ void draw_settings_page(DtEngine *engine, const DtSnapshot *snap) {
             draw_field_label(CLAY_STRING("System Tray"));
             ui_switch(CLAY_ID("TogMinTray"), CLAY_STRING("Keep running in Windows system tray on close/minimize"), &ds->minimize_to_tray);
         }
+        CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER }, .childGap = 14 } }) {
+            draw_field_label(CLAY_STRING("Start with Windows"));
+            if (ui_switch(CLAY_ID("TogAutoStart"), CLAY_STRING("Run automatically on Windows startup"), &app.auto_start_enabled)) {
+                if (win_set_auto_start(app.auto_start_enabled)) {
+                    snprintf(app.settings_status, sizeof(app.settings_status),
+                             app.auto_start_enabled ? "Windows startup enabled." : "Windows startup disabled.");
+                    app.settings_status_err = false;
+                } else {
+                    app.auto_start_enabled = win_get_auto_start();
+                    snprintf(app.settings_status, sizeof(app.settings_status), "Failed to update Windows startup.");
+                    app.settings_status_err = true;
+                }
+            }
+        }
 
         CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .padding = { 0, 0, 4, 4 },
                            .childAlignment = { .y = CLAY_ALIGN_Y_CENTER }, .childGap = 12 } }) {

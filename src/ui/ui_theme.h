@@ -153,6 +153,7 @@ typedef struct AppState {
     double   toast_until;
 
     bool       cfg_loaded;
+    bool       auto_start_enabled;
     DtSettings cfg_draft;
     int        dl_dir_len;
     int        proxy_url_len;
@@ -211,6 +212,8 @@ extern void tray_allow_quit(void);
 extern void tray_sleep_until_msg(uint32_t timeout_ms);
 extern void tray_cleanup(void);
 extern bool win_pick_save_txt(void *hwnd_ptr, const char *default_name_utf8, char *out_path_utf8, size_t out_cap);
+extern bool win_get_auto_start(void);
+extern bool win_set_auto_start(bool enable);
 
 ScratchBuf  scratch_init(size_t cap);
 void          scratch_clear(ScratchBuf *fs);
