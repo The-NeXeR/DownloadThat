@@ -92,7 +92,6 @@ int main(int argc, char **argv) {
             return 1;
         }
         if (strstr(url, "bigplaylist") != NULL) {
-            /* Emit a >28 KB JSON payload to test raw non-line-corrupted stdout reading */
             char pad[2200];
             memset(pad, 'A', sizeof(pad) - 1);
             pad[sizeof(pad) - 1] = '\0';
@@ -129,7 +128,6 @@ int main(int argc, char **argv) {
         return 0;
     }
 
-    /* Download mode */
     if (strstr(url, "require_rate_limit") != NULL && (!rate_limit || !rate_limit[0])) {
         fprintf(stderr, "ERROR: Missing --limit-rate argument\n");
         return 1;
@@ -159,7 +157,6 @@ int main(int argc, char **argv) {
     Sleep(30);
     printf("DT_PROG|downloading|200000|200000|NA|200000.0|0\n");
     fflush(stdout);
-    /* Simulate audio stream reset */
     printf("DT_PROG|downloading|40000|40000|NA|150000.0|0\n");
     fflush(stdout);
     printf("DT_POST|started|Merger\n");

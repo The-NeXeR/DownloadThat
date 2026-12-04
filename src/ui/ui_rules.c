@@ -2,11 +2,6 @@
 
 #include <stdio.h>
 
-/* ============================================================================
- * Rules & Proxies Configuration Page
- * ========================================================================= */
-
-/* Renders flat, whitespace-structured Global Proxy, Proxy Pool, and Per-Site Rules page */
 void draw_rules_page(DtEngine *engine, const DtSnapshot *snap) {
     static const char *const k_pool_strats[]  = { "Pool Off", "Round Robin", "Failover" };
     static const char *const k_presets[]      = { "Inherit", "Best Available", "1080p MP4", "720p MP4", "Audio MP3", "Audio Opus" };
@@ -23,7 +18,6 @@ void draw_rules_page(DtEngine *engine, const DtSnapshot *snap) {
         },
         .clip = { .vertical = true, .childOffset = Clay_GetScrollOffset() }
     }) {
-        /* Section 1: Global Proxy + Optional Auth */
         CLAY({ .layout = { .layoutDirection = CLAY_TOP_TO_BOTTOM, .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 8 } }) {
             CLAY_TEXT(CLAY_STRING("Global Proxy"),
                       CLAY_TEXT_CONFIG({ .fontId = FONT_LG, .fontSize = FONT_SIZES[FONT_LG], .textColor = COLORS.text_primary }));
@@ -60,7 +54,6 @@ void draw_rules_page(DtEngine *engine, const DtSnapshot *snap) {
 
         CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(1) } }, .backgroundColor = COLORS.separator }) {}
 
-        /* Section 2: Proxy Pool */
         CLAY({ .layout = { .layoutDirection = CLAY_TOP_TO_BOTTOM, .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 10 } }) {
             CLAY_TEXT(CLAY_STRING("Proxy Pool"),
                       CLAY_TEXT_CONFIG({ .fontId = FONT_LG, .fontSize = FONT_SIZES[FONT_LG], .textColor = COLORS.text_primary }));
@@ -116,7 +109,6 @@ void draw_rules_page(DtEngine *engine, const DtSnapshot *snap) {
 
         CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(1) } }, .backgroundColor = COLORS.separator }) {}
 
-        /* Section 3: Per-Site Rules */
         CLAY({ .layout = { .layoutDirection = CLAY_TOP_TO_BOTTOM, .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 10 } }) {
             CLAY_TEXT(CLAY_STRING("Per-Site Rules"),
                       CLAY_TEXT_CONFIG({ .fontId = FONT_LG, .fontSize = FONT_SIZES[FONT_LG], .textColor = COLORS.text_primary }));

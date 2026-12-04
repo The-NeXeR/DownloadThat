@@ -9,11 +9,6 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* ============================================================================
- * Palette, Typography, Animation & Shared UI State Declarations
- * ========================================================================= */
-
-/* Restrained dark desktop utility palette (#08090C main canvas, #E56B45 accent) */
 typedef struct DtTheme {
     Clay_Color bg_main;
     Clay_Color bg_secondary;
@@ -29,18 +24,16 @@ typedef struct DtTheme {
     Clay_Color warning;
 } DtTheme;
 
-/* Distinct font size slots baked 1:1 at current DPI from Nunito-Regular.ttf */
 typedef enum DtFontId {
-    FONT_XS = 0, /* 15px - status bar, row metadata, nav counts */
-    FONT_SM,     /* 16px - filter tabs, context menu, secondary actions, logs */
-    FONT_MD,     /* 18px - primary buttons, sidebar nav, job titles, inputs */
-    FONT_LG,     /* 21px - section headings, modal titles */
-    FONT_XL,     /* 26px - page headings */
-    FONT_TOGGLE, /* 14px - mechanical switch OFF/ON labels */
+    FONT_XS = 0,
+    FONT_SM,
+    FONT_MD,
+    FONT_LG,
+    FONT_XL,
+    FONT_TOGGLE,
     FONT_COUNT
 } DtFontId;
 
-/* Button style hierarchy for ui_button() */
 typedef enum BtnVariant {
     BTN_PRIMARY = 0,
     BTN_SECONDARY,
@@ -48,14 +41,12 @@ typedef enum BtnVariant {
     BTN_DANGER
 } BtnVariant;
 
-/* Top-level navigation pages (Settings accessed via top-left gear icon) */
 typedef enum UiPage {
     UI_PAGE_QUEUE = 0,
     UI_PAGE_RULES_AND_PROXIES,
     UI_PAGE_SETTINGS
 } UiPage;
 
-/* Custom Raylib vector primitives dispatched inline by render_clay_cmds() */
 typedef enum DtCustomKind {
     DT_CUSTOM_GEAR_ICON = 0,
     DT_CUSTOM_MECHANICAL_TOGGLE,
@@ -65,7 +56,6 @@ typedef enum DtCustomKind {
     DT_CUSTOM_DOWN_ARROW
 } DtCustomKind;
 
-/* Payload attached to a Clay .custom element for z-ordered Raylib drawing */
 typedef struct DtCustomDraw {
     DtCustomKind            kind;
     Clay_Color              color;
@@ -75,13 +65,11 @@ typedef struct DtCustomDraw {
     Font                    label_font;
 } DtCustomDraw;
 
-/* Smooth visual state for mechanical ON/OFF switches */
 typedef struct ToggleAnim {
     uint32_t id;
     float    t;
 } ToggleAnim;
 
-/* Smooth visual state for job progress bars and subtle row entrance fade */
 typedef struct JobAnim {
     int64_t id;
     float   prog;
@@ -92,7 +80,6 @@ typedef struct JobAnim {
 #define DT_MAX_TOGGLE_ANIMS 32
 #define DT_MAX_JOB_ANIMS    128
 
-/* Tray event identifiers matching win32_chrome.c */
 typedef enum DtTrayAction {
     DT_TRAY_ACT_NONE = 0,
     DT_TRAY_ACT_OPEN,
@@ -101,18 +88,16 @@ typedef enum DtTrayAction {
     DT_TRAY_ACT_EXIT
 } DtTrayAction;
 
-/* Per-frame string scratch buffer preventing dangling Clay_String pointers */
 typedef struct ScratchBuf {
     char  *buf;
     size_t cap;
     size_t used;
 } ScratchBuf;
 
-/* Centralized transient UI-only state owned by the main thread */
 typedef struct AppState {
     UiPage   page;
     UiPage   prev_page;
-    int      queue_filter;          /* 0=All, 1=Active, 2=Queued, 3=Failed, 4=Done */
+    int      queue_filter;
     uint32_t focused_input_id;
     uint32_t active_slider_id;
     uint32_t open_dropdown_id;
@@ -124,14 +109,12 @@ typedef struct AppState {
     bool     over_modal;
     bool     hand_cursor;
 
-    /* Queue search, site filter & sort state */
     char     search_buf[256];
     int      search_len;
     int      site_filter_idx;
     char     site_filter_name[DT_MAX_SITE];
-    int      sort_mode;             /* 0=Priority/Added, 1=Newest, 2=Status, 3=Site, 4=Size */
+    int      sort_mode;
 
-    /* Modal & contextual menu state */
     bool     add_popup_open;
     int64_t  selected_job_id;
     int64_t  last_click_job_id;
@@ -147,7 +130,6 @@ typedef struct AppState {
     bool     tools_open;
     bool     tools_just_toggled;
 
-    /* Searchable Archive modal cache */
     char            archive_search[256];
     int             archive_search_len;
     char            archive_last_query[256];
@@ -155,23 +137,21 @@ typedef struct AppState {
     DtArchiveEntry *archive_entries;
     size_t          archive_count;
 
-    /* Subtle animations */
     float      gear_angle_deg;
+    float      settings_scroll_y;
+    float      settings_scroll_target;
     ToggleAnim toggle_anims[DT_MAX_TOGGLE_ANIMS];
     int        toggle_anim_count;
     JobAnim    job_anims[DT_MAX_JOB_ANIMS];
     int        job_anim_count;
 
-    /* Batch paste modal buffers */
     char     paste_buf[65536];
     int      paste_len;
     int      paste_preset_idx;
 
-    /* Transient quiet status banner shown in bottom status bar */
     char     toast_msg[256];
     double   toast_until;
 
-    /* Settings & Global Proxy editable drafts (synced from snapshot on startup) */
     bool       cfg_loaded;
     DtSettings cfg_draft;
     int        dl_dir_len;
@@ -182,7 +162,6 @@ typedef struct AppState {
     char       settings_status[128];
     bool       settings_status_err;
 
-    /* Proxy Pool "Add Entry" draft inputs */
     char     pool_add_url[DT_MAX_URL];
     int      pool_add_url_len;
     char     pool_add_user[DT_MAX_PROXY_USER];
@@ -190,7 +169,6 @@ typedef struct AppState {
     char     pool_add_pass[DT_MAX_PROXY_PASS];
     int      pool_add_pass_len;
 
-    /* Per-Site Rule editor draft inputs */
     char     rule_site[DT_MAX_SITE];
     int      rule_site_len;
     int      rule_preset_idx;
@@ -203,7 +181,6 @@ typedef struct AppState {
     int32_t  rule_max_concurrent;
 } AppState;
 
-/* Globals defined in ui_widgets.c */
 extern const DtTheme   COLORS;
 extern const uint16_t  FONT_SIZES[FONT_COUNT];
 extern AppState         app;
@@ -213,16 +190,13 @@ extern bool            fonts_loaded;
 extern float           cur_dpi_scale;
 extern bool            need_clay_reset;
 
-/* Custom renderer callback type defined in clay_impl.c */
 typedef void (*DtCustomRenderFn)(const Clay_RenderCommand *cmd, void *user_ctx);
 
-/* Clay + Raylib bridge functions defined in clay_impl.c */
 extern void Clay_Raylib_Initialize(int width, int height, const char *title, unsigned int flags);
 extern void render_clay_cmds(Clay_RenderCommandArray renderCommands, Font *fonts, DtCustomRenderFn custom_fn, void *custom_ctx);
 extern void close_raylib_window(void);
 extern Clay_Dimensions measure_text_utf8(Clay_StringSlice text, Clay_TextElementConfig *config, void *userData);
 
-/* Native Win32 integration functions defined in win32_chrome.c */
 extern void win_set_dark_titlebar(void *hwnd);
 extern void tray_setup(void *hwnd_ptr);
 extern void tray_sync(bool has_active_downloads, bool minimize_to_tray, const char *tooltip_utf8);
@@ -236,7 +210,6 @@ extern void tray_sleep_until_msg(uint32_t timeout_ms);
 extern void tray_cleanup(void);
 extern bool win_pick_save_txt(void *hwnd_ptr, const char *default_name_utf8, char *out_path_utf8, size_t out_cap);
 
-/* Shared Scratch, Font, Animation & Widget API (ui_widgets.c) */
 ScratchBuf  scratch_init(size_t cap);
 void          scratch_clear(ScratchBuf *fs);
 Clay_String   scratch_dup(ScratchBuf *fs, const char *s);
@@ -262,7 +235,6 @@ void ui_textbox(Clay_ElementId id, char *buf, int cap, int *len,
 bool ui_dropdown_w(Clay_ElementId id, const char *const *items, int count, int *selected, float width_px);
 bool ui_dropdown(Clay_ElementId id, const char *const *items, int count, int *selected);
 
-/* Page & Modal Renderers (ui_queue.c, ui_rules.c, ui_settings.c) */
 void run_default_job_action(DtEngine *engine, const DtJobView *job);
 void draw_queue_page(DtEngine *engine, const DtSnapshot *snap);
 void draw_job_menu(DtEngine *engine, const DtSnapshot *snap);
@@ -275,4 +247,4 @@ void draw_quit_confirm(const DtSnapshot *snap);
 void draw_rules_page(DtEngine *engine, const DtSnapshot *snap);
 void draw_settings_page(DtEngine *engine, const DtSnapshot *snap);
 
-#endif /* DT_UI_THEME_H */
+#endif

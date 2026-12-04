@@ -285,7 +285,6 @@ void dt_sanitize_folder_name(const char *in, char *out, size_t out_cap, size_t m
     size_t j = 0;
     for (size_t i = 0; in && in[i] && j < limit; ++i) {
         unsigned char c = (unsigned char)in[i];
-        /* Avoid splitting a multi-byte UTF-8 sequence at the truncation boundary */
         if (c >= 0x80) {
             size_t seq_len = 1;
             if ((c & 0xE0) == 0xC0) seq_len = 2;

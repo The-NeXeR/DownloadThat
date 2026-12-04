@@ -103,10 +103,6 @@ static bool wait_for_condition(DtEngine *eng, int timeout_ms,
     return false;
 }
 
-/* ============================================================================
- * 1. Unit Tests: Batch URL Extraction, Folder Sanitization, Escaping, Redaction
- * ========================================================================= */
-
 static int test_batch_url_extraction_60_links(void) {
     size_t cap = 16384;
     char *text = (char *)calloc(1, cap);
@@ -169,10 +165,6 @@ static int test_playlist_site_names_escaping_and_redaction(void) {
     return 0;
 }
 
-/* ============================================================================
- * 2. Unit Tests: yt-dlp Parsers, Arg Builder, Error Classifier, Opts Precedence
- * ========================================================================= */
-
 static int test_ytdlp_parsers_args_and_errors(void) {
     DtParsedLine pl;
     DT_ASSERT(ytdlp_parse_output("DT_PROG|downloading|1048576|4194304|NA|524288.0|6", &pl) == DT_LINE_PROGRESS);
@@ -204,7 +196,6 @@ static int test_ytdlp_parsers_args_and_errors(void) {
     DT_ASSERT(ytdlp_parse_output("DT_FINAL|C:\\Downloads\\YouTube\\Test.mp4", &pl) == DT_LINE_FINAL_PATH);
     DT_ASSERT_STR_EQ(pl.final_path, "C:\\Downloads\\YouTube\\Test.mp4");
 
-    /* Error classifier including Bug #7 regression: unavailable message mentioning cookies shouldn't be AUTH */
     DtErrorKind ek;
     char sum[DT_MAX_ERR];
     ytdlp_classify_err("ERROR: Video unavailable (even with cookies)", &ek, sum, sizeof(sum));
@@ -219,7 +210,6 @@ static int test_ytdlp_parsers_args_and_errors(void) {
     ytdlp_classify_err("ERROR: Sign in to confirm you're not a bot", &ek, sum, sizeof(sum));
     DT_ASSERT(ek == DT_ERR_AUTH_REQUIRED);
 
-    /* Effective options precedence: job -> site rule -> global */
     DtSettings gs;
     settings_defaults(&gs, "C:\\100%Downloads");
     snprintf(gs.proxy_url, sizeof(gs.proxy_url), "http://127.0.0.1:8080");
@@ -270,17 +260,13 @@ static int test_ytdlp_parsers_args_and_errors(void) {
     return 0;
 }
 
-/* ============================================================================
- * 3. Unit Tests: Speed Monitor & Proxy Pool
- * ========================================================================= */
-
 static int test_speed_and_proxy_pool(void) {
     DtSpeedTracker st;
     dt_speed_init(&st);
     dt_speed_slot_begin(&st, 0);
     dt_speed_slot_report_bytes(&st, 0, 100000);
     dt_speed_slot_report_bytes(&st, 0, 250000);
-    dt_speed_slot_report_bytes(&st, 0, 50000); /* Stream switch reset */
+    dt_speed_slot_report_bytes(&st, 0, 50000);
     dt_speed_tick(&st, 1.0);
     DT_ASSERT(st.session_bytes == 300000);
     DT_ASSERT(fabs(st.raw_bps - 300000.0) < 1.0);
@@ -293,7 +279,6 @@ static int test_speed_and_proxy_pool(void) {
     dt_speed_export(&st, &tel);
     DT_ASSERT(tel.history_count == DT_SPEED_HISTORY_LEN);
 
-    /* Proxy Pool unit tests */
     DtProxyPool pool;
     dt_proxy_pool_init(&pool);
     DtProxyPoolEntry e1 = { .id = 1, .url = "http://127.0.0.1:1111", .enabled = true, .healthy = true };
@@ -309,13 +294,11 @@ static int test_speed_and_proxy_pool(void) {
     DT_ASSERT(dt_proxy_pool_pick(&pool, DT_PROXY_POOL_ROUND_ROBIN, now, &picked, url, sizeof(url), usr, sizeof(usr), pwd, sizeof(pwd)));
     DT_ASSERT(picked == 2);
 
-    /* Failover skips proxy 1 during cooldown */
     dt_proxy_pool_report_failure(&pool, 1, now, 60);
     DT_ASSERT(dt_proxy_pool_has_alternative(&pool, 1, now));
     DT_ASSERT(dt_proxy_pool_pick(&pool, DT_PROXY_POOL_FAILOVER, now + 5, &picked, url, sizeof(url), usr, sizeof(usr), pwd, sizeof(pwd)));
     DT_ASSERT(picked == 2);
 
-    /* After cooldown expires & success reported, proxy 1 recovers */
     DT_ASSERT(dt_proxy_pool_pick(&pool, DT_PROXY_POOL_FAILOVER, now + 61, &picked, url, sizeof(url), usr, sizeof(usr), pwd, sizeof(pwd)));
     DT_ASSERT(picked == 1);
     dt_proxy_pool_report_success(&pool, 1);
@@ -325,10 +308,6 @@ static int test_speed_and_proxy_pool(void) {
     return 0;
 }
 
-/* ============================================================================
- * 4. Unit Tests: SQLite Persistence, v1->v2 Migration & Crash Recovery
- * ========================================================================= */
-
 static int test_sqlite_migration_and_crash_recovery(void) {
     char tmp_dir[MAX_PATH];
     make_temp_test_dir("dbmig", tmp_dir, sizeof(tmp_dir));
@@ -336,7 +315,6 @@ static int test_sqlite_migration_and_crash_recovery(void) {
     char db_path[MAX_PATH];
     snprintf(db_path, sizeof(db_path), "%s\\v1.db", tmp_dir);
 
-    /* Create a legacy v1-shaped schema directly via sqlite3 */
     sqlite3 *raw = NULL;
     DT_ASSERT(sqlite3_open(db_path, &raw) == SQLITE_OK);
     const char *v1_sql =
@@ -354,7 +332,6 @@ static int test_sqlite_migration_and_crash_recovery(void) {
     DT_ASSERT(sqlite3_exec(raw, v1_sql, NULL, NULL, NULL) == SQLITE_OK);
     sqlite3_close(raw);
 
-    /* Open with v2 dt_db_open -> must migrate cleanly and recover DOWNLOADING -> QUEUED */
     DtDb *db = NULL;
     char err[256] = {0};
     DT_ASSERT(dt_db_open(db_path, &db, err, sizeof(err)));
@@ -377,10 +354,6 @@ static int test_sqlite_migration_and_crash_recovery(void) {
     return 0;
 }
 
-/* ============================================================================
- * 5. Unit Tests: Win32 UTF-8, Job Object Kill & Raw >24KB Stdout Capture
- * ========================================================================= */
-
 static int test_win32_job_object_and_large_stdout(void) {
     const char *utf8_sample = "Video_\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E_\xF0\x9F\x9A\x80";
     wchar_t *w = dt_utf8_to_wide(utf8_sample);
@@ -397,7 +370,6 @@ static int test_win32_job_object_and_large_stdout(void) {
     DT_ASSERT_STR_EQ(cmd, "yt-dlp.exe \"hello \\\"world\\\"\\\\\" \"C:\\My Folder\\\\\"");
     free(cmd);
 
-    /* Real Job Object process-tree kill */
     const char *proc_argv[3] = { "cmd.exe", "/c", "ping -n 30 127.0.0.1 >nul" };
     DtProc proc;
     char err[256] = {0};
@@ -409,7 +381,6 @@ static int test_win32_job_object_and_large_stdout(void) {
     DT_ASSERT(dt_proc_wait_and_close(&proc, &code, NULL, 0));
     DT_ASSERT(GetTickCount64() - t0 < 3000);
 
-    /* Large >24 KB JSON stdout capture using mock_ytdlp.exe */
     char exe_dir[DT_MAX_PATH], mock_exe[DT_MAX_PATH];
     DT_ASSERT(dt_win32_get_exe_dir(exe_dir, sizeof(exe_dir)));
     snprintf(mock_exe, sizeof(mock_exe), "%s\\mock_ytdlp.exe", exe_dir);
@@ -433,10 +404,6 @@ static int test_win32_job_object_and_large_stdout(void) {
     }
     return 0;
 }
-
-/* ============================================================================
- * 6. End-to-End Functional Tests (Real DtEngine + mock_ytdlp.exe)
- * ========================================================================= */
 
 static bool pred_all_jobs_finished(const DtSnapshot *snap, void *ctx) {
     size_t expected = *(size_t *)ctx;
@@ -470,7 +437,6 @@ static int test_e2e_downloads_archive_playlist_bandlimit_failover(void) {
     DtEngine *eng = dt_init(&cfg);
     DT_ASSERT(eng != NULL);
 
-    /* Configure bandwidth cap, playlist subfolders, proxy pool failover & post-batch dry-run action */
     DtSnapshot *snap = dt_snapshot(eng);
     DtSettings s = snap->settings;
     dt_snapshot_free(snap);
@@ -482,19 +448,16 @@ static int test_e2e_downloads_archive_playlist_bandlimit_failover(void) {
     s.max_retries = 1;
     DT_ASSERT(dt_save_settings(eng, &s));
 
-    /* Test Bug #3 fix: add a site rule with AUDIO_MP3 for TikTok and verify it applies */
     DtSiteRule tik_rule = {0};
     snprintf(tik_rule.site_name, sizeof(tik_rule.site_name), "TikTok");
     tik_rule.preset = DT_PRESET_AUDIO_MP3;
     tik_rule.proxy_mode = DT_PROXY_DIRECT;
     DT_ASSERT(dt_save_site_rule(eng, &tik_rule));
 
-    /* Add two pool proxies: :1111 will return HTTP 429 on fail_proxy_1 URL, :2222 will succeed */
     int64_t p1 = dt_pool_add(eng, "http://127.0.0.1:1111", "", "");
     int64_t p2 = dt_pool_add(eng, "http://127.0.0.1:2222", "", "");
     DT_ASSERT(p1 > 0 && p2 > 0);
 
-    /* Add 3 jobs: normal YouTube (requires rate limit), failover test, and big >24KB playlist */
     DtBatchIntakeResult r = dt_add_urls(eng,
         "https://www.youtube.com/watch?v=require_rate_limit_1\n"
         "https://www.youtube.com/watch?v=fail_proxy_1\n"
@@ -502,7 +465,6 @@ static int test_e2e_downloads_archive_playlist_bandlimit_failover(void) {
         DT_PRESET_INHERIT);
     DT_ASSERT(r.added == 3);
 
-    /* Wait for bigplaylist to hit AWAITING_PLAYLIST */
     snap = dt_snapshot(eng);
     int64_t pl_job_id = snap->jobs[2].id;
     dt_snapshot_free(snap);
@@ -510,10 +472,9 @@ static int test_e2e_downloads_archive_playlist_bandlimit_failover(void) {
     int64_t wait_pl[2] = { pl_job_id, (int64_t)DT_JOB_AWAITING_PLAYLIST };
     DT_ASSERT(wait_for_condition(eng, 8000, pred_job_state_is, wait_pl));
 
-    /* Expand bigplaylist (12 entries) -> should expand into 12 jobs inside Downloads/YouTube/<SanitizedTitle>/ */
     DT_ASSERT(dt_resolve_playlist(eng, pl_job_id, true));
 
-    size_t expected_total = 15; /* 3 initial + 12 expanded */
+    size_t expected_total = 15;
     DT_ASSERT(wait_for_condition(eng, 15000, pred_all_jobs_finished, &expected_total));
 
     snap = dt_snapshot(eng);
@@ -521,11 +482,9 @@ static int test_e2e_downloads_archive_playlist_bandlimit_failover(void) {
     DT_ASSERT(snap->counts.failed == 0);
     DT_ASSERT(snap->counts.completed == 15);
     DT_ASSERT(snap->speed.session_bytes > 0);
-    /* Post-batch action must have fired once after the batch finished */
     DT_ASSERT(snap->post_action_triggered_count >= 1);
     DT_ASSERT(strstr(snap->last_post_action_msg, "[Dry-Run] Shutdown") != NULL);
 
-    /* Verify playlist subfolder file exists on disk */
     bool saw_pl_subfolder_file = false;
     for (size_t i = 0; i < snap->job_count; ++i) {
         if (strstr(snap->jobs[i].output_path, "Big Mix_ Special_Folder_") != NULL &&
@@ -538,12 +497,10 @@ static int test_e2e_downloads_archive_playlist_bandlimit_failover(void) {
     int64_t first_job_id = snap->jobs[0].id;
     dt_snapshot_free(snap);
 
-    /* Verify archive deduplication on re-paste + Bug #9 retry on SKIPPED */
     DtBatchIntakeResult r_dup = dt_add_urls(eng,
         "https://www.youtube.com/watch?v=require_rate_limit_1\n", DT_PRESET_INHERIT);
     DT_ASSERT(r_dup.duplicates_skipped == 1);
 
-    /* Test Pause + Cancel on slow_cancel job */
     DtBatchIntakeResult r_slow = dt_add_urls(eng,
         "https://www.youtube.com/watch?v=slow_cancel\n", DT_PRESET_INHERIT);
     DT_ASSERT(r_slow.added == 1);
@@ -562,23 +519,17 @@ static int test_e2e_downloads_archive_playlist_bandlimit_failover(void) {
     int64_t wait_canc[2] = { slow_id, (int64_t)DT_JOB_CANCELLED };
     DT_ASSERT(wait_for_condition(eng, 2000, pred_job_state_is, wait_canc));
 
-    /* Clipboard watcher toggle */
     DT_ASSERT(dt_set_clip_watch(eng, true));
     DT_ASSERT(dt_set_clip_watch(eng, false));
     (void)first_job_id;
 
     ULONGLONG td0 = GetTickCount64();
     dt_shutdown(eng);
-    /* Verify Bug #4 fix: shutdown must be fast (< 1000 ms, typically < 300 ms) */
     DT_ASSERT(GetTickCount64() - td0 < 1000);
 
     win_rmtree(tmp_dir);
     return 0;
 }
-
-/* ============================================================================
- * 7. Memory Leak & Win32 Kernel Handle Leak Stress Test
- * ========================================================================= */
 
 static int run_one_stress_cycle(const char *dir) {
     DtEngineConfig cfg = {0};
@@ -614,7 +565,6 @@ static int test_memory_and_handle_leaks(void) {
     char tmp_dir[MAX_PATH];
     make_temp_test_dir("leak", tmp_dir, sizeof(tmp_dir));
 
-    /* Warmup cycle to initialize one-time OS/SQLite/Winsock caches */
     DT_ASSERT(run_one_stress_cycle(tmp_dir) == 0);
     win_rmtree(tmp_dir);
     make_temp_test_dir("leak", tmp_dir, sizeof(tmp_dir));
@@ -645,19 +595,13 @@ static int test_memory_and_handle_leaks(void) {
     GetProcessHandleCount(GetCurrentProcess(), &handles_after);
     printf("  [INFO] Process handles before=%lu, after 5 cycles=%lu\n",
            (unsigned long)handles_before, (unsigned long)handles_after);
-    /* Allow minor OS pool jitter (<= 4 handles), fail on any real handle leak */
     DT_ASSERT(handles_after <= handles_before + 4);
 
     win_rmtree(tmp_dir);
     return 0;
 }
 
-/* ============================================================================
- * 8. v3 Features: Format Inspector, Priority Scheduling, Speed Cap, Export & Archive
- * ========================================================================= */
-
 static int test_v3_formats_priority_speed_export_archive(void) {
-    /* 1. Format JSON parsing + custom format_id arg injection */
     static const char *k_fmt_json =
         "{"
         "  \"title\": \"Sample Format Video\","
@@ -673,8 +617,8 @@ static int test_v3_formats_priority_speed_export_archive(void) {
     size_t fmt_n = 0;
     DT_ASSERT(parse_ytdlp_formats(k_fmt_json, title, sizeof(title), &fmts, &fmt_n));
     DT_ASSERT_STR_EQ(title, "Sample Format Video");
-    DT_ASSERT(fmt_n == 3); /* mhtml storyboard filtered out */
-    DT_ASSERT_STR_EQ(fmts[0].format_id, "18"); /* combined video+audio first */
+    DT_ASSERT(fmt_n == 3);
+    DT_ASSERT_STR_EQ(fmts[0].format_id, "18");
     DT_ASSERT(fmts[1].has_video && !fmts[1].has_audio);
     DT_ASSERT(!fmts[2].has_video && fmts[2].has_audio);
     free(fmts);
@@ -694,7 +638,6 @@ static int test_v3_formats_priority_speed_export_archive(void) {
     DT_ASSERT(saw_custom_fmt);
     free_arg_vec(&args);
 
-    /* 2. Priority move-to-top + quick/schedule speed cap + export + archive search/delete */
     char tmp_dir[MAX_PATH];
     make_temp_test_dir("v3", tmp_dir, sizeof(tmp_dir));
 
@@ -729,7 +672,6 @@ static int test_v3_formats_priority_speed_export_archive(void) {
     DT_ASSERT(snap->effective_bandwidth_limit_kbps == 5000);
     dt_snapshot_free(snap);
 
-    /* Schedule window covering all 24h via current hour..next hour */
     snap = dt_snapshot(eng);
     DtSettings sched_s = snap->settings;
     dt_snapshot_free(snap);
@@ -747,7 +689,6 @@ static int test_v3_formats_priority_speed_export_archive(void) {
     DT_ASSERT(snap->effective_bandwidth_limit_kbps == 1500);
     dt_snapshot_free(snap);
 
-    /* Export queue URLs to file */
     char exp_path[MAX_PATH];
     snprintf(exp_path, sizeof(exp_path), "%s\\exported.txt", tmp_dir);
     DT_ASSERT(dt_export_urls(eng, 0, exp_path) == 2);
@@ -759,7 +700,6 @@ static int test_v3_formats_priority_speed_export_archive(void) {
 
     dt_shutdown(eng);
 
-    /* Archive query & delete directly on database */
     char db_path[MAX_PATH];
     snprintf(db_path, sizeof(db_path), "%s\\data\\downloadthat.db", tmp_dir);
     DtDb *db = NULL;
@@ -776,7 +716,6 @@ static int test_v3_formats_priority_speed_export_archive(void) {
     dt_free_history(arch);
     dt_db_close(db);
 
-    /* 3. Fast existence tool probe + Unicode bracket-ID path fallback resolution */
     char tmp_bin[MAX_PATH];
     snprintf(tmp_bin, sizeof(tmp_bin), "%s\\bin", tmp_dir);
     DT_ASSERT(stage_mock_tools(tmp_bin));

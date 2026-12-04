@@ -11,11 +11,6 @@ The Only Thing They Fear Is You - Mick Gordon
 #include <stdlib.h>
 #include <string.h>
 
-/* ============================================================================
- * Clay Error Callback & Draft State Sync
- * ========================================================================= */
-
-/* Handles Clay arena capacity overflows gracefully without crashing layout */
 static void on_clay_error(Clay_ErrorData errorData) {
     fprintf(stderr, "Clay error (%d): %.*s\n",
             (int)errorData.errorType,
@@ -30,7 +25,6 @@ static void on_clay_error(Clay_ErrorData errorData) {
     }
 }
 
-/* Syncs editable UI draft buffers from the immutable engine snapshot */
 static void pull_settings_draft(const DtSnapshot *snap) {
     app.cfg_draft = snap->settings;
     app.dl_dir_len = (int)strlen(app.cfg_draft.downloads_dir);
@@ -41,11 +35,6 @@ static void pull_settings_draft(const DtSnapshot *snap) {
     app.cfg_loaded = true;
 }
 
-/* ============================================================================
- * App Shell: Left Rail, Tools Popover & Lower-Right Telemetry Status Bar
- * ========================================================================= */
-
-/* Renders one compact navigation item in the left rail with a 2px active left bar */
 static void draw_nav_row(Clay_ElementId id, Clay_String label, int count, UiPage page) {
     bool active  = (app.page == page);
     bool hovered = Clay_PointerOver(id);
@@ -84,7 +73,6 @@ static void draw_nav_row(Clay_ElementId id, Clay_String label, int count, UiPage
     }
 }
 
-/* Renders compact edge-to-edge left navigation rail with animated top-left Settings gear */
 static void draw_sidebar(const DtSnapshot *snap) {
     CLAY({
         .id = CLAY_ID("Sidebar"),
@@ -156,7 +144,6 @@ static void draw_sidebar(const DtSnapshot *snap) {
     }
 }
 
-/* Upward compact popover showing yt-dlp, FFmpeg, and Deno readiness and update control */
 static void draw_tools_popup(DtEngine *engine, const DtSnapshot *snap) {
     if (!app.tools_open) return;
 
@@ -247,7 +234,6 @@ static void draw_tools_popup(DtEngine *engine, const DtSnapshot *snap) {
     }
 }
 
-/* Renders quiet full-width bottom status bar with managed tools, speed quick-cap, live speed & disk */
 static void draw_bottom_bar(DtEngine *engine, const DtSnapshot *snap) {
     char spd_buf[48], free_buf[48], sess_buf[48];
     dt_fmt_speed(snap->speed.current_bps, spd_buf, sizeof(spd_buf));
@@ -279,7 +265,6 @@ static void draw_bottom_bar(DtEngine *engine, const DtSnapshot *snap) {
         .backgroundColor = COLORS.bg_secondary,
         .border = { .color = COLORS.separator, .width = { .top = 1 } }
     }) {
-        /* Left: Compact Managed Tools trigger */
         Clay_ElementId tbtn_id = CLAY_ID("ToolsStatusBtn");
         bool tools_hov = Clay_PointerOver(tbtn_id);
         CLAY({
@@ -330,7 +315,6 @@ static void draw_bottom_bar(DtEngine *engine, const DtSnapshot *snap) {
 
         CLAY({ .layout = { .sizing = { .width = CLAY_SIZING_GROW(0) } } }) {}
 
-        /* Lower-Right: 1-Click Speed Cap toggle + Sparkline + Live Speed + Session + Disk Free */
         Clay_ElementId cap_id = CLAY_ID("SpeedCapToggleBtn");
         bool cap_hov = Clay_PointerOver(cap_id);
         uint32_t eff_cap = snap->effective_bandwidth_limit_kbps;
@@ -419,14 +403,9 @@ static void draw_bottom_bar(DtEngine *engine, const DtSnapshot *snap) {
     }
 }
 
-/* ============================================================================
- * Application Entrypoint & Main Immediate-Mode Frame Loop
- * ========================================================================= */
-
 int main(int argc, char **argv) {
     const char *screenshot_path = (argc >= 3 && strcmp(argv[1], "--screenshot") == 0) ? argv[2] : NULL;
 
-    /* 1. Initialize DownloadThat Core Engine */
     DtEngineConfig cfg = { 0 };
     cfg.auto_bootstrap_tools = true;
     DtEngine *engine = dt_init(&cfg);
@@ -435,7 +414,6 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    /* 2. Initialize Raylib Window (hidden until chrome & fonts are ready to prevent white flash) */
     Clay_Raylib_Initialize(1280, 720, "DownloadThat",
                            FLAG_VSYNC_HINT | FLAG_WINDOW_RESIZABLE | FLAG_MSAA_4X_HINT |
                            FLAG_WINDOW_HIGHDPI | FLAG_WINDOW_HIDDEN);
@@ -465,7 +443,6 @@ int main(int argc, char **argv) {
     scratch = scratch_init(256 * 1024);
     ClearWindowState(FLAG_WINDOW_HIDDEN);
 
-    /* 3. Main Render Loop */
     int frame_num = 0;
     while (!WindowShouldClose() && !app.should_quit) {
         DtSnapshot *snap = dt_snapshot(engine);
@@ -473,7 +450,6 @@ int main(int argc, char **argv) {
             pull_settings_draft(snap);
         }
 
-        /* Sync tray tooltip & handle tray / active-close-guard messages */
         char tray_tip[128], spd_tip[32];
         if (snap->counts.active > 0) {
             dt_fmt_speed(snap->speed.current_bps, spd_tip, sizeof(spd_tip));
@@ -505,7 +481,6 @@ int main(int argc, char **argv) {
             app.quit_prompt_open = true;
         }
 
-        /* While minimized to tray, sleep cleanly via MsgWaitForMultipleObjects until events arrive */
         if (tray_is_hidden() && !app.should_quit) {
             PollInputEvents();
             tray_sleep_until_msg(100);
@@ -513,7 +488,6 @@ int main(int argc, char **argv) {
             continue;
         }
 
-        /* Hot-reload Nunito fonts cleanly if monitor DPI scale changes */
         float cur_dpi = GetWindowScaleDPI().x;
         if (cur_dpi < 1.0f) cur_dpi = 1.0f;
         if (fabsf(cur_dpi - cur_dpi_scale) > 0.05f) {
@@ -549,7 +523,6 @@ int main(int argc, char **argv) {
             Clay_SetDebugModeEnabled(!Clay_IsDebugModeEnabled());
         }
 
-        /* Layered Escape dismissal */
         if (IsKeyPressed(KEY_ESCAPE)) {
             if (app.quit_prompt_open) app.quit_prompt_open = false;
             else if (app.menu_job_id) app.menu_job_id = 0;
@@ -568,14 +541,12 @@ int main(int argc, char **argv) {
         bool modal_or_input = (any_modal || app.focused_input_id != 0);
         bool ctrl = IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL);
 
-        /* Ctrl+F focuses Queue search */
         if (!any_modal && ctrl && IsKeyPressed(KEY_F)) {
             app.page = UI_PAGE_QUEUE;
             app.prev_page = UI_PAGE_QUEUE;
             app.focused_input_id = Clay_GetElementId(CLAY_STRING("QueueSearchBox")).id;
         }
 
-        /* Ctrl+, toggles Settings view */
         if (!modal_or_input && ctrl && IsKeyPressed(KEY_COMMA)) {
             if (app.page == UI_PAGE_SETTINGS) {
                 app.page = app.prev_page;
@@ -585,7 +556,6 @@ int main(int argc, char **argv) {
             }
         }
 
-        /* Ctrl+V instant clipboard batch intake */
         if (!modal_or_input && ctrl && IsKeyPressed(KEY_V)) {
             const char *clip = GetClipboardText();
             if (clip && clip[0]) {
@@ -598,7 +568,6 @@ int main(int argc, char **argv) {
             dt_retry_failed(engine);
         }
 
-        /* Drag-and-drop .txt batch file intake */
         if (IsFileDropped()) {
             FilePathList dropped = LoadDroppedFiles();
             for (unsigned int i = 0; i < dropped.count; ++i) {
@@ -608,7 +577,6 @@ int main(int argc, char **argv) {
             UnloadDroppedFiles(dropped);
         }
 
-        /* Selected job keyboard shortcuts (Space / Delete / Ctrl+C / Enter) */
         if (!modal_or_input && app.page == UI_PAGE_QUEUE && app.selected_job_id != 0) {
             const DtJobView *sel_job = NULL;
             for (size_t i = 0; i < snap->job_count; ++i) {
@@ -634,14 +602,60 @@ int main(int argc, char **argv) {
             }
         }
 
-        /* Update Clay pointer, dimensions, and wheel scroll */
         Vector2 mouse = GetMousePosition();
         Vector2 wheel = GetMouseWheelMoveV();
+        float dt = GetFrameTime();
+        if (dt > 0.05f) dt = 0.05f;
         Clay_SetPointerState((Clay_Vector2){ mouse.x, mouse.y }, IsMouseButtonDown(MOUSE_BUTTON_LEFT));
         Clay_SetLayoutDimensions((Clay_Dimensions){ (float)GetScreenWidth(), (float)GetScreenHeight() });
-        Clay_UpdateScrollContainers(false, (Clay_Vector2){ wheel.x * 32.0f, wheel.y * 32.0f }, GetFrameTime());
 
-        /* Build Full-Bleed Desktop Layout Tree */
+        bool smooth_settings = (app.page == UI_PAGE_SETTINGS && !any_modal && app.open_dropdown_id == 0);
+        Clay_UpdateScrollContainers(
+            false,
+            smooth_settings ? (Clay_Vector2){ 0.0f, 0.0f } : (Clay_Vector2){ wheel.x * 32.0f, wheel.y * 32.0f },
+            dt);
+
+        if (app.page == UI_PAGE_SETTINGS) {
+            Clay_ScrollContainerData sc = Clay_GetScrollContainerData(CLAY_ID("SettingsScroll"));
+            if (sc.found && sc.scrollPosition) {
+                float max_scroll = sc.contentDimensions.height - sc.scrollContainerDimensions.height;
+                if (max_scroll < 0.0f) max_scroll = 0.0f;
+                float min_y = -max_scroll;
+
+                if (smooth_settings && wheel.y != 0.0f && Clay_PointerOver(CLAY_ID("SettingsScroll"))) {
+                    app.settings_scroll_target += wheel.y * 110.0f;
+                }
+                if (!modal_or_input) {
+                    if (IsKeyPressed(KEY_PAGE_DOWN)) {
+                        app.settings_scroll_target -= sc.scrollContainerDimensions.height * 0.75f;
+                    }
+                    if (IsKeyPressed(KEY_PAGE_UP)) {
+                        app.settings_scroll_target += sc.scrollContainerDimensions.height * 0.75f;
+                    }
+                    if (IsKeyPressed(KEY_HOME)) {
+                        app.settings_scroll_target = 0.0f;
+                    }
+                    if (IsKeyPressed(KEY_END)) {
+                        app.settings_scroll_target = min_y;
+                    }
+                }
+                if (app.settings_scroll_target < min_y) app.settings_scroll_target = min_y;
+                if (app.settings_scroll_target > 0.0f) app.settings_scroll_target = 0.0f;
+
+                float k = 1.0f - expf(-14.0f * dt);
+                app.settings_scroll_y += (app.settings_scroll_target - app.settings_scroll_y) * k;
+                if (fabsf(app.settings_scroll_target - app.settings_scroll_y) < 0.25f) {
+                    app.settings_scroll_y = app.settings_scroll_target;
+                }
+                if (app.settings_scroll_y < min_y) app.settings_scroll_y = min_y;
+                if (app.settings_scroll_y > 0.0f) app.settings_scroll_y = 0.0f;
+                sc.scrollPosition->y = app.settings_scroll_y;
+            }
+        } else {
+            app.settings_scroll_y = 0.0f;
+            app.settings_scroll_target = 0.0f;
+        }
+
         Clay_BeginLayout();
         CLAY({
             .id = CLAY_ID("Root"),
@@ -688,7 +702,6 @@ int main(int argc, char **argv) {
         }
         Clay_RenderCommandArray cmds = Clay_EndLayout();
 
-        /* Dismiss transient popovers / menus / focus on outside click */
         if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
             if (!app.over_input) app.focused_input_id = 0;
             if (!app.over_dropdown) app.open_dropdown_id = 0;
@@ -701,7 +714,6 @@ int main(int argc, char **argv) {
         }
         SetMouseCursor(app.hand_cursor ? MOUSE_CURSOR_POINTING_HAND : MOUSE_CURSOR_DEFAULT);
 
-        /* Render Clay layout and inline custom vector commands */
         BeginDrawing();
         ClearBackground(to_raylib_color(COLORS.bg_main));
         render_clay_cmds(cmds, ui_fonts, draw_custom_widget, NULL);

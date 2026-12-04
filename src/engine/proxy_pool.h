@@ -21,11 +21,6 @@ bool dt_proxy_pool_append(DtProxyPool *pool, const DtProxyPoolEntry *entry);
 bool dt_proxy_pool_remove(DtProxyPool *pool, int64_t entry_id);
 bool dt_proxy_pool_set_enabled(DtProxyPool *pool, int64_t entry_id, bool enabled);
 
-/*
- * Selects an eligible enabled proxy according to `strategy` (`ROUND_ROBIN` or
- * `FAILOVER`), skipping entries currently in cooldown (`cooldown_until > now`).
- * Returns false if no enabled proxy exists.
- */
 bool dt_proxy_pool_pick(DtProxyPool *pool,
                         DtProxyPoolStrategy strategy,
                         int64_t now,
@@ -45,4 +40,4 @@ void dt_proxy_pool_report_failure(DtProxyPool *pool,
 
 bool dt_proxy_pool_has_alternative(const DtProxyPool *pool, int64_t exclude_id, int64_t now);
 
-#endif /* PROXY_POOL_H */
+#endif

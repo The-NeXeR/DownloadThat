@@ -11,10 +11,10 @@ typedef struct DtEffectiveOpts {
     DtPreset     preset;
     char         format_id[64];
     char         proxy_arg[DT_MAX_URL + DT_MAX_PROXY_USER + DT_MAX_PROXY_PASS + 16];
-    int64_t      pool_proxy_id; /* > 0 if `proxy_arg` came from the proxy pool */
+    int64_t      pool_proxy_id;
     DtCookieMode cookie_mode;
     char         cookie_value[DT_MAX_COOKIE_VAL];
-    uint32_t     rate_limit_kbps; /* 0 = unlimited */
+    uint32_t     rate_limit_kbps;
 } DtEffectiveOpts;
 
 void build_proxy_uri(const char *url,
@@ -118,4 +118,4 @@ void ytdlp_classify_err(const char *stderr_text,
                              char *out_summary,
                              size_t summary_cap);
 
-#endif /* YTDLP_RUNNER_H */
+#endif

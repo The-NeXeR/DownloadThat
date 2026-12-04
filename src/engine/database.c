@@ -157,7 +157,6 @@ static bool db_migrate(sqlite3 *conn, char *err_buf, size_t err_cap) {
 
     if (!db_run_sql(conn, k_base_schema, err_buf, err_cap)) return false;
 
-    /* Upgrade v1/v2 databases seamlessly if opened against an older file */
     if (!add_column_if_missing(conn, "settings", "bandwidth_limit_kbps", "INTEGER NOT NULL DEFAULT 0", err_buf, err_cap) ||
         !add_column_if_missing(conn, "settings", "proxy_pool_strategy", "INTEGER NOT NULL DEFAULT 0", err_buf, err_cap) ||
         !add_column_if_missing(conn, "settings", "clipboard_watcher_enabled", "INTEGER NOT NULL DEFAULT 0", err_buf, err_cap) ||
@@ -248,10 +247,6 @@ bool db_reset_stuck_jobs(DtDb *db) {
              (int)DT_JOB_MUXING);
     return db_run_sql(db->conn, sql, NULL, 0);
 }
-
-/* ============================================================================
- * Settings
- * ========================================================================= */
 
 void settings_defaults(DtSettings *s, const char *default_downloads_dir) {
     memset(s, 0, sizeof(*s));
@@ -401,10 +396,6 @@ bool dt_db_save_settings(DtDb *db, const DtSettings *s) {
     return rc == SQLITE_DONE;
 }
 
-/* ============================================================================
- * Site Rules
- * ========================================================================= */
-
 bool dt_db_load_site_rules(DtDb *db, DtSiteRule **out_rules, size_t *out_count) {
     if (!db || !out_rules || !out_count) return false;
     *out_rules = NULL;
@@ -497,10 +488,6 @@ bool dt_db_delete_site_rule(DtDb *db, const char *site_name) {
     return rc == SQLITE_DONE;
 }
 
-/* ============================================================================
- * Proxy Pool
- * ========================================================================= */
-
 bool dt_db_load_proxy_pool(DtDb *db, DtProxyPoolEntry **out_entries, size_t *out_count) {
     if (!db || !out_entries || !out_count) return false;
     *out_entries = NULL;
@@ -589,10 +576,6 @@ bool dt_db_delete_proxy_pool_entry(DtDb *db, int64_t entry_id) {
     sqlite3_finalize(st);
     return rc == SQLITE_DONE;
 }
-
-/* ============================================================================
- * Jobs
- * ========================================================================= */
 
 bool dt_db_load_all_jobs(DtDb *db, DtJobRecord **out_jobs, size_t *out_count) {
     if (!db || !out_jobs || !out_count) return false;
@@ -834,10 +817,6 @@ bool db_prune_done_jobs(DtDb *db) {
              (int)DT_JOB_CANCELLED);
     return db_run_sql(db->conn, sql, NULL, 0);
 }
-
-/* ============================================================================
- * Duplicate & Archive History
- * ========================================================================= */
 
 bool dt_db_active_url_exists(DtDb *db, const char *norm_url, bool *out_exists) {
     if (!db || !norm_url || !out_exists) return false;

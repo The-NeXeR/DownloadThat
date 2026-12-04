@@ -24,9 +24,8 @@ void dt_normalize_site_name(const char *extractor_key,
                             char *out_buf,
                             size_t out_cap);
 
-/* Escapes literal '%' into '%%' for yt-dlp -o output templates. */
 void dt_escape_percent(const char *in, char *out_buf, size_t out_cap);
 
 void dt_redact_credentials(const char *input, char *out_buf, size_t out_cap);
 
-#endif /* URL_PARSER_H */
+#endif

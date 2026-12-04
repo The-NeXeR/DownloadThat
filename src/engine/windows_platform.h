@@ -7,19 +7,11 @@
 #include <windows.h>
 #include <winhttp.h>
 
-/* ============================================================================
- * UTF-8 <-> UTF-16 Boundary Helpers
- * ========================================================================= */
-
 wchar_t *dt_utf8_to_wide(const char *utf8);
 char    *dt_wide_to_utf8(const wchar_t *wide);
 
 bool dt_utf8_to_wide_buf(const char *utf8, wchar_t *out, size_t out_cap);
 bool dt_wide_to_utf8_buf(const wchar_t *wide, char *out, size_t out_cap);
-
-/* ============================================================================
- * Filesystem, Paths, Disk & Shell Helpers
- * ========================================================================= */
 
 bool dt_win32_get_exe_dir(char *out_utf8, size_t out_cap);
 bool win_mkdirs(const char *dir_utf8);
@@ -42,23 +34,14 @@ bool win_find_media_file(const char *path_utf8, char *out_utf8, size_t out_cap);
 bool win_open_file(const char *path_utf8);
 bool win_show_in_explorer(const char *path_utf8);
 
-/* Clipboard & OS Post-Batch Helpers */
 uint32_t dt_win32_get_clipboard_sequence(void);
-char    *dt_win32_read_clipboard_text(void); /* Caller must free() */
+char    *dt_win32_read_clipboard_text(void);
 void     dt_win32_play_notify_sound(void);
 bool     dt_win32_show_toast(const char *title_utf8, const char *body_utf8);
 bool     dt_win32_sleep_system(void);
 bool     dt_win32_schedule_shutdown(int delay_seconds, const char *reason_utf8);
 
-/* ============================================================================
- * Command Line Quoting (Matches CommandLineToArgvW Rules)
- * ========================================================================= */
-
 char *win_join_argv(const char *const *argv, int argc);
-
-/* ============================================================================
- * Child Process Management (Job Objects + Deadlock-Free Pipes)
- * ========================================================================= */
 
 #define DT_PROC_STDERR_CAP 16384
 
@@ -93,7 +76,6 @@ int dt_proc_read_stdout_line(DtProc *proc,
                              size_t line_cap,
                              volatile LONG *cancel_flag);
 
-/* Reads entire stdout stream as raw bytes (for large JSON payloads). Caller frees *out_buf. */
 bool dt_proc_read_stdout_all(DtProc *proc,
                              char **out_buf,
                              size_t *out_len,
@@ -106,10 +88,6 @@ bool dt_proc_wait_and_close(DtProc *proc,
                             DWORD *out_exit_code,
                             char *stderr_out,
                             size_t stderr_cap);
-
-/* ============================================================================
- * HTTP Download (with Safe Abort Controller) & Proxy Testing
- * ========================================================================= */
 
 typedef struct DtHttpAbortCtrl {
     CRITICAL_SECTION lock;
@@ -143,4 +121,4 @@ bool dt_proxy_test_sync(const char *proxy_url,
                         char *msg_buf,
                         size_t msg_cap);
 
-#endif /* WINDOWS_PLATFORM_H */
+#endif

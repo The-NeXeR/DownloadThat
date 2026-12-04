@@ -99,7 +99,6 @@ bool dt_proxy_pool_pick(DtProxyPool *pool,
                         char *out_pass, size_t pass_cap) {
     if (!pool || pool->count == 0 || strategy == DT_PROXY_POOL_OFF) return false;
 
-    /* Pass 1: find an enabled proxy not in cooldown */
     if (strategy == DT_PROXY_POOL_ROUND_ROBIN) {
         size_t start = pool->rr_cursor % pool->count;
         for (size_t step = 0; step < pool->count; ++step) {
@@ -112,7 +111,7 @@ bool dt_proxy_pool_pick(DtProxyPool *pool,
                 return true;
             }
         }
-    } else { /* DT_PROXY_POOL_FAILOVER: prefer highest-priority (lowest index) healthy proxy */
+    } else {
         for (size_t i = 0; i < pool->count; ++i) {
             const DtProxyPoolEntry *e = &pool->entries[i];
             if (e->enabled && e->cooldown_until <= now) {
@@ -123,7 +122,6 @@ bool dt_proxy_pool_pick(DtProxyPool *pool,
         }
     }
 
-    /* Pass 2: if all enabled proxies are cooling down, pick the one whose cooldown expires earliest */
     const DtProxyPoolEntry *best = NULL;
     for (size_t i = 0; i < pool->count; ++i) {
         const DtProxyPoolEntry *e = &pool->entries[i];

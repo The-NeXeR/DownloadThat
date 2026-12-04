@@ -13,10 +13,6 @@
 #include <string.h>
 #include <wchar.h>
 
-/* ============================================================================
- * UTF-8 <-> UTF-16 Boundary Helpers
- * ========================================================================= */
-
 wchar_t *dt_utf8_to_wide(const char *utf8) {
     if (!utf8) return NULL;
     int needed = MultiByteToWideChar(CP_UTF8, 0, utf8, -1, NULL, 0);
@@ -85,10 +81,6 @@ static void dt_format_win32_err(DWORD err, char *out, size_t cap) {
     }
     dt_wide_to_utf8_buf(wbuf, out, cap);
 }
-
-/* ============================================================================
- * Filesystem, Paths, Disk & Shell Helpers
- * ========================================================================= */
 
 bool dt_win32_get_exe_dir(char *out_utf8, size_t out_cap) {
     if (!out_utf8 || out_cap == 0) return false;
@@ -376,7 +368,6 @@ bool win_disk_free(const char *path_utf8,
     return true;
 }
 
-/* Checks whether a filename ends with a partial/temporary download extension */
 static bool is_temp_ext_w(const wchar_t *name) {
     if (!name) return false;
     const wchar_t *dot = wcsrchr(name, L'.');
@@ -386,11 +377,6 @@ static bool is_temp_ext_w(const wchar_t *name) {
             _wcsicmp(dot, L".temp") == 0);
 }
 
-/*
- * Resolves a stored media output path to an existing file on disk.
- * Falls back to matching the trailing "[<video_id>]" tag in the same directory
- * when legacy non-UTF8 pipe output dropped wide Unicode title characters.
- */
 bool win_find_media_file(const char *path_utf8, char *out_utf8, size_t out_cap) {
     if (out_utf8 && out_cap > 0) out_utf8[0] = '\0';
     if (!path_utf8 || !path_utf8[0] || !out_utf8 || out_cap == 0) return false;
@@ -482,7 +468,6 @@ bool win_find_media_file(const char *path_utf8, char *out_utf8, size_t out_cap) 
     return matched;
 }
 
-/* Opens a downloaded file with the system's configured default player via COM-initialized ShellExecuteExW */
 bool win_open_file(const char *path_utf8) {
     char resolved[1024];
     if (!win_find_media_file(path_utf8, resolved, sizeof(resolved))) {
@@ -563,10 +548,6 @@ bool win_show_in_explorer(const char *path_utf8) {
     return ((INT_PTR)res) > 32;
 }
 
-/* ============================================================================
- * Clipboard & OS Post-Batch Helpers
- * ========================================================================= */
-
 uint32_t dt_win32_get_clipboard_sequence(void) {
     return (uint32_t)GetClipboardSequenceNumber();
 }
@@ -593,10 +574,6 @@ void dt_win32_play_notify_sound(void) {
 }
 
 bool dt_win32_show_toast(const char *title_utf8, const char *body_utf8) {
-    /*
-     * Uses Shell_NotifyIconW balloon notification on a hidden message-only window.
-     * Cleans up the tray icon cleanly so no ghost icon lingers in the taskbar.
-     */
     HWND hwnd = CreateWindowExW(0, L"STATIC", L"DownloadThatNotify", 0,
                                 0, 0, 0, 0, HWND_MESSAGE, NULL, NULL, NULL);
     if (!hwnd) return false;
@@ -606,7 +583,7 @@ bool dt_win32_show_toast(const char *title_utf8, const char *body_utf8) {
     nid.hWnd = hwnd;
     nid.uID = 1;
     nid.uFlags = NIF_ICON | NIF_TIP | NIF_INFO;
-    nid.hIcon = LoadIconW(NULL, (LPCWSTR)(ULONG_PTR)32516); /* IDI_INFORMATION */
+    nid.hIcon = LoadIconW(NULL, (LPCWSTR)(ULONG_PTR)32516);
     nid.dwInfoFlags = NIIF_INFO;
     dt_utf8_to_wide_buf("DownloadThat", nid.szTip, sizeof(nid.szTip) / sizeof(nid.szTip[0]));
     dt_utf8_to_wide_buf(title_utf8 ? title_utf8 : "DownloadThat",
@@ -643,10 +620,6 @@ bool dt_win32_schedule_shutdown(int delay_seconds, const char *reason_utf8) {
     dt_proc_wait_and_close(&proc, &exit_code, NULL, 0);
     return exit_code == 0;
 }
-
-/* ============================================================================
- * Command Line Quoting (Matches CommandLineToArgvW Rules)
- * ========================================================================= */
 
 typedef struct DtStrBuf {
     char  *data;
@@ -727,10 +700,6 @@ char *win_join_argv(const char *const *argv, int argc) {
     }
     return sb.data;
 }
-
-/* ============================================================================
- * Child Process Management (Job Objects + Deadlock-Free Pipes)
- * ========================================================================= */
 
 static DWORD WINAPI stderr_reader_thread(LPVOID param) {
     DtProc *proc = (DtProc *)param;
@@ -1056,10 +1025,6 @@ bool dt_proc_wait_and_close(DtProc *proc,
         }
     }
 
-    /*
-     * Close the Job Object FIRST so any grandchild holding the write end of
-     * stderr/stdout is killed before we join `stderr_thread`.
-     */
     if (proc->job) {
         CloseHandle(proc->job);
         proc->job = NULL;
@@ -1102,10 +1067,6 @@ bool dt_proc_wait_and_close(DtProc *proc,
     return true;
 }
 
-/* ============================================================================
- * WinHTTP Abort Controller
- * ========================================================================= */
-
 void dt_http_abort_init(DtHttpAbortCtrl *ctrl) {
     if (!ctrl) return;
     memset(ctrl, 0, sizeof(*ctrl));
@@ -1135,10 +1096,6 @@ void dt_http_abort_destroy(DtHttpAbortCtrl *ctrl) {
     dt_http_abort_trigger(ctrl);
     DeleteCriticalSection(&ctrl->lock);
 }
-
-/* ============================================================================
- * Proxy Parsing & Testing (WinHTTP + Winsock2 SOCKS5)
- * ========================================================================= */
 
 typedef struct DtParsedProxy {
     char     scheme[16];

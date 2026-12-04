@@ -15,7 +15,6 @@ void dt_clipboard_watcher_set_enabled(DtClipboardWatcher *cw, bool enabled) {
     if (!cw) return;
     cw->enabled = enabled;
     if (enabled) {
-        /* Capture baseline sequence so stale clipboard content is not ingested. */
         cw->last_seq = dt_win32_get_clipboard_sequence();
     }
 }

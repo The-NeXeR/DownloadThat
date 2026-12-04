@@ -17,30 +17,25 @@ typedef struct DtJobRecord {
 bool dt_db_open(const char *db_path_utf8, DtDb **out_db, char *err_buf, size_t err_cap);
 void dt_db_close(DtDb *db);
 
-/* Transaction helpers for fast atomic batches */
 bool dt_db_begin(DtDb *db);
 bool dt_db_commit(DtDb *db);
 bool dt_db_rollback(DtDb *db);
 
 bool db_reset_stuck_jobs(DtDb *db);
 
-/* Settings */
 void settings_defaults(DtSettings *s, const char *default_downloads_dir);
 bool dt_db_load_settings(DtDb *db, DtSettings *s, const char *default_downloads_dir);
 bool dt_db_save_settings(DtDb *db, const DtSettings *s);
 
-/* Site Rules */
 bool dt_db_load_site_rules(DtDb *db, DtSiteRule **out_rules, size_t *out_count);
 bool dt_db_upsert_site_rule(DtDb *db, const DtSiteRule *rule);
 bool dt_db_delete_site_rule(DtDb *db, const char *site_name);
 
-/* Proxy Pool */
 bool dt_db_load_proxy_pool(DtDb *db, DtProxyPoolEntry **out_entries, size_t *out_count);
 bool dt_db_insert_proxy_pool_entry(DtDb *db, DtProxyPoolEntry *entry);
 bool dt_db_update_proxy_pool_entry(DtDb *db, const DtProxyPoolEntry *entry);
 bool dt_db_delete_proxy_pool_entry(DtDb *db, int64_t entry_id);
 
-/* Jobs */
 bool dt_db_load_all_jobs(DtDb *db, DtJobRecord **out_jobs, size_t *out_count);
 bool dt_db_insert_job(DtDb *db, DtJobRecord *job);
 bool dt_db_update_job_metadata(DtDb *db,
@@ -70,7 +65,6 @@ bool dt_db_update_job_format_id(DtDb *db, int64_t job_id, const char *format_id)
 bool dt_db_delete_job(DtDb *db, int64_t job_id);
 bool db_prune_done_jobs(DtDb *db);
 
-/* Duplicate & Archive History */
 bool dt_db_active_url_exists(DtDb *db, const char *norm_url, bool *out_exists);
 bool dt_db_archive_contains(DtDb *db,
                             const char *site_name,
@@ -89,4 +83,4 @@ bool dt_db_archive_query(DtDb *db,
 bool dt_db_archive_delete(DtDb *db, int64_t archive_id);
 bool dt_db_archive_clear(DtDb *db);
 
-#endif /* DATABASE_H */
+#endif

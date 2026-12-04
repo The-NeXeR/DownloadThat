@@ -6,23 +6,19 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* ============================================================================
- * Shared Theme Palette, Font Sizes & Global State Instances
- * ========================================================================= */
-
 const DtTheme COLORS = {
-    .bg_main          = {   8,   9,  12, 255 }, /* #08090C */
-    .bg_secondary     = {  14,  16,  21, 255 }, /* #0E1015 */
-    .surface          = {  20,  23,  32, 255 }, /* #141720 */
-    .surface_elevated = {  27,  31,  42, 255 }, /* #1B1F2A */
-    .separator        = {  37,  42,  53, 255 }, /* #252A35 */
-    .text_primary     = { 232, 234, 240, 255 }, /* #E8EAF0 */
-    .text_secondary   = { 133, 140, 155, 255 }, /* #858C9B */
-    .accent           = { 229, 107,  69, 255 }, /* #E56B45 */
-    .accent_hover     = { 236, 125,  89, 255 }, /* #EC7D59 */
-    .info             = { 137, 180, 250, 255 }, /* #89B4FA */
-    .error            = { 243, 139, 168, 255 }, /* #F38BA8 */
-    .warning          = { 249, 226, 175, 255 }  /* #F9E2AF */
+    .bg_main          = {   8,   9,  12, 255 },
+    .bg_secondary     = {  14,  16,  21, 255 },
+    .surface          = {  20,  23,  32, 255 },
+    .surface_elevated = {  27,  31,  42, 255 },
+    .separator        = {  37,  42,  53, 255 },
+    .text_primary     = { 232, 234, 240, 255 },
+    .text_secondary   = { 133, 140, 155, 255 },
+    .accent           = { 229, 107,  69, 255 },
+    .accent_hover     = { 236, 125,  89, 255 },
+    .info             = { 137, 180, 250, 255 },
+    .error            = { 243, 139, 168, 255 },
+    .warning          = { 249, 226, 175, 255 }
 };
 
 const uint16_t FONT_SIZES[FONT_COUNT] = { 15, 16, 18, 21, 26, 14 };
@@ -37,22 +33,15 @@ bool         need_clay_reset = false;
 static DtCustomDraw custom_draws[DT_MAX_CUSTOM_DRAWS];
 static int          custom_draw_count = 0;
 
-/* ============================================================================
- * Per-Frame String Scratch Arena & Helpers
- * ========================================================================= */
-
-/* Allocates the per-frame string scratch buffer once at startup */
 ScratchBuf scratch_init(size_t cap) {
     return (ScratchBuf){ .buf = (char *)malloc(cap), .cap = cap, .used = 0 };
 }
 
-/* Resets scratch arena and per-frame custom vector draw queue */
 void scratch_clear(ScratchBuf *fs) {
     fs->used = 0;
     custom_draw_count = 0;
 }
 
-/* Copies a C string into the frame scratch buffer and returns a Clay_String slice */
 Clay_String scratch_dup(ScratchBuf *fs, const char *s) {
     if (!s || !fs->buf) return (Clay_String){ .isStaticallyAllocated = false, .length = 0, .chars = "" };
     size_t len = strlen(s);
@@ -65,7 +54,6 @@ Clay_String scratch_dup(ScratchBuf *fs, const char *s) {
     return (Clay_String){ .isStaticallyAllocated = false, .length = (int32_t)len, .chars = dst };
 }
 
-/* printf-style formatter backed by ScratchBuf for dynamic UI labels */
 Clay_String scratch_fmt(ScratchBuf *fs, const char *fmt, ...) {
     char tmp[2048];
     va_list ap;
@@ -76,7 +64,6 @@ Clay_String scratch_fmt(ScratchBuf *fs, const char *fmt, ...) {
     return scratch_dup(fs, tmp);
 }
 
-/* Allocates a potentially large text input string + optional caret directly in ScratchBuf */
 static Clay_String scratch_caret_str(ScratchBuf *fs, const char *s, int len, bool show_caret) {
     if (!fs->buf || len < 0) return CLAY_STRING("");
     size_t need = (size_t)len + (show_caret ? 2u : 1u);
@@ -97,7 +84,6 @@ static Clay_String scratch_caret_str(ScratchBuf *fs, const char *s, int len, boo
     return (Clay_String){ .isStaticallyAllocated = false, .length = (int32_t)len, .chars = dst };
 }
 
-/* UTF-8 safe string truncation with Unicode ellipsis for long titles and URLs */
 Clay_String scratch_ellipsize(ScratchBuf *fs, const char *s, size_t max_bytes) {
     if (!s) return CLAY_STRING("");
     size_t len = strlen(s);
@@ -113,12 +99,10 @@ Clay_String scratch_ellipsize(ScratchBuf *fs, const char *s, size_t max_bytes) {
     return scratch_dup(fs, tmp);
 }
 
-/* Converts a Clay RGBA color to a Raylib Color */
 Color to_raylib_color(Clay_Color c) {
     return (Color){ (unsigned char)c.r, (unsigned char)c.g, (unsigned char)c.b, (unsigned char)c.a };
 }
 
-/* Allocates one per-frame custom vector draw descriptor for Clay .custom elements */
 DtCustomDraw *push_custom_draw(DtCustomKind kind) {
     if (custom_draw_count >= DT_MAX_CUSTOM_DRAWS) return NULL;
     DtCustomDraw *d = &custom_draws[custom_draw_count++];
@@ -127,7 +111,6 @@ DtCustomDraw *push_custom_draw(DtCustomKind kind) {
     return d;
 }
 
-/* Sets a transient status message displayed quietly in the bottom status bar */
 void flash_status(const char *fmt, ...) {
     va_list ap;
     va_start(ap, fmt);
@@ -136,11 +119,6 @@ void flash_status(const char *fmt, ...) {
     app.toast_until = GetTime() + 8.0;
 }
 
-/* ============================================================================
- * High-DPI 1:1 Nunito Regular Font Loading & Dark-UI Alpha Compensation
- * ========================================================================= */
-
-/* Searches bundled assets and Windows font directories for Nunito-Regular.ttf */
 static bool find_nunito_font(char *out, size_t cap) {
     if (FileExists("assets\\Nunito-Regular.ttf")) {
         snprintf(out, cap, "assets\\Nunito-Regular.ttf");
@@ -156,7 +134,6 @@ static bool find_nunito_font(char *out, size_t cap) {
     return false;
 }
 
-/* Loads all UI font slots at exact 1:1 native pixel resolution with dark-UI alpha compensation */
 void load_ui_fonts(Font fonts[FONT_COUNT], bool *from_file, float dpi_scale) {
     if (dpi_scale < 1.0f) dpi_scale = 1.0f;
     char font_path[512];
@@ -182,10 +159,10 @@ void load_ui_fonts(Font fonts[FONT_COUNT], bool *from_file, float dpi_scale) {
     if (cp_count == 0) {
         for (int c = 0x20; c <= 0x7E; ++c) codepoints[cp_count++] = c;
         for (int c = 0xA0; c <= 0xFF; ++c) codepoints[cp_count++] = c;
-        codepoints[cp_count++] = 0x2013; /* en dash */
-        codepoints[cp_count++] = 0x2014; /* em dash */
-        codepoints[cp_count++] = 0x2022; /* bullet */
-        codepoints[cp_count++] = 0x2026; /* ellipsis */
+        codepoints[cp_count++] = 0x2013;
+        codepoints[cp_count++] = 0x2014;
+        codepoints[cp_count++] = 0x2022;
+        codepoints[cp_count++] = 0x2026;
     }
     if (!lut_ready) {
         gamma_lut[0] = 0;
@@ -256,7 +233,6 @@ void load_ui_fonts(Font fonts[FONT_COUNT], bool *from_file, float dpi_scale) {
            FONT_COUNT, (double)dpi_scale, integer_dpi ? 1 : 0, font_path);
 }
 
-/* Unloads custom TTF fonts while never unloading Raylib's built-in default font */
 void unload_ui_fonts(Font fonts[FONT_COUNT], bool from_file) {
     if (!from_file) return;
     for (int i = 0; i < FONT_COUNT; ++i) {
@@ -266,11 +242,6 @@ void unload_ui_fonts(Font fonts[FONT_COUNT], bool from_file) {
     }
 }
 
-/* ============================================================================
- * Smooth Per-Element Animation Helpers & Vector Custom Element Renderer
- * ========================================================================= */
-
-/* Smoothly tracks toggle thumb position (0 = OFF, 1 = ON) across frames */
 float lerp_switch(uint32_t id, bool on, float dt) {
     float target = on ? 1.0f : 0.0f;
     for (int i = 0; i < app.toggle_anim_count; ++i) {
@@ -286,7 +257,6 @@ float lerp_switch(uint32_t id, bool on, float dt) {
     return target;
 }
 
-/* Smoothly interpolates download progress and subtle row entrance opacity */
 void lerp_job_row(int64_t job_id, float target_prog, float dt, float *out_prog, float *out_fade) {
     if (target_prog < 0.0f) target_prog = 0.0f;
     if (target_prog > 1.0f) target_prog = 1.0f;
@@ -311,7 +281,6 @@ void lerp_job_row(int64_t job_id, float target_prog, float dt, float *out_prog, 
     *out_fade = 0.45f;
 }
 
-/* Draws minimalist precision icons, mechanical switches, and hairline sparklines */
 void draw_custom_widget(const Clay_RenderCommand *cmd, void *ctx) {
     (void)ctx;
     const DtCustomDraw *d = (const DtCustomDraw *)cmd->renderData.custom.customData;
@@ -414,11 +383,6 @@ void draw_custom_widget(const Clay_RenderCommand *cmd, void *ctx) {
     }
 }
 
-/* ============================================================================
- * Distinctive Desktop Controls
- * ========================================================================= */
-
-/* Flat desktop action button (Primary / Secondary / Ghost / Danger); returns true on release */
 bool ui_button(Clay_ElementId id, Clay_String label, BtnVariant var, bool disabled) {
     bool hovered = !disabled && Clay_PointerOver(id);
     bool clicked = false;
@@ -475,7 +439,6 @@ bool ui_button(Clay_ElementId id, Clay_String label, BtnVariant var, bool disabl
     return clicked;
 }
 
-/* Mechanical segmented two-position OFF/ON switch with smooth thumb transition */
 bool ui_switch(Clay_ElementId id, Clay_String label, bool *value) {
     bool changed = false;
     float anim_t = lerp_switch(id.id, *value, GetFrameTime());
@@ -518,7 +481,6 @@ bool ui_switch(Clay_ElementId id, Clay_String label, bool *value) {
     return changed;
 }
 
-/* Understated text-only filter tabs with crisp bottom accent underline */
 void ui_tabs(const char *const *labels, const int *counts, int count, int *active_index) {
     if (!labels || count <= 0 || !active_index) return;
     CLAY({
@@ -556,7 +518,6 @@ void ui_tabs(const char *const *labels, const int *counts, int count, int *activ
     }
 }
 
-/* Thin 4px technical progress hairline with muted track and semantic fill */
 void ui_progress_bar(Clay_ElementId id, float progress_01, Clay_Color fill_col) {
     if (progress_01 < 0.0f) progress_01 = 0.0f;
     if (progress_01 > 1.0f) progress_01 = 1.0f;
@@ -579,7 +540,6 @@ void ui_progress_bar(Clay_ElementId id, float progress_01, Clay_Color fill_col) 
     }
 }
 
-/* Precision linear slider with 2px track and vertical notch thumb */
 bool ui_slider(Clay_ElementId id, int32_t min_v, int32_t max_v, int32_t *val) {
     bool changed = false;
     float t = (max_v > min_v) ? (float)(*val - min_v) / (float)(max_v - min_v) : 0.0f;
@@ -643,7 +603,6 @@ bool ui_slider(Clay_ElementId id, int32_t min_v, int32_t max_v, int32_t *val) {
     return changed;
 }
 
-/* Processes keyboard typing, UTF-8 backspace, and Ctrl+V/C/Backspace for focused input */
 static void update_textbox_keys(char *buf, int cap, int *len, bool multiline) {
     int cp = GetCharPressed();
     while (cp > 0) {
@@ -692,7 +651,6 @@ static void update_textbox_keys(char *buf, int cap, int *len, bool multiline) {
     }
 }
 
-/* Flat desktop text box using #89B4FA focus border and quiet #252A35 unfocused border */
 void ui_textbox(Clay_ElementId id, char *buf, int cap, int *len,
                      const char *placeholder, bool multiline, float height_px) {
     bool focused = (app.focused_input_id == id.id);
@@ -734,7 +692,6 @@ void ui_textbox(Clay_ElementId id, char *buf, int cap, int *len,
     }
 }
 
-/* Configurable-width dropdown select with chevron and floating left-accent option list */
 bool ui_dropdown_w(Clay_ElementId id, const char *const *items, int count, int *selected, float width_px) {
     if (!items || count <= 0 || !selected) return false;
     if (*selected < 0 || *selected >= count) *selected = 0;
@@ -827,7 +784,6 @@ bool ui_dropdown_w(Clay_ElementId id, const char *const *items, int count, int *
     return changed;
 }
 
-/* Standard 220px dropdown select wrapper */
 bool ui_dropdown(Clay_ElementId id, const char *const *items, int count, int *selected) {
     return ui_dropdown_w(id, items, count, selected, 220.0f);
 }

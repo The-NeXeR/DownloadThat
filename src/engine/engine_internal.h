@@ -15,7 +15,7 @@
 
 typedef struct DtRuntimeJob {
     DtJobRecord rec;
-    int         active_slot;  /* -1 if not currently running */
+    int         active_slot;
     int64_t     next_retry_at;
     uint64_t    last_db_progress_ms;
     bool        bypass_archive;
@@ -86,4 +86,4 @@ struct DtEngine {
     volatile LONG     format_thread_running;
 };
 
-#endif /* ENGINE_INTERNAL_H */
+#endif

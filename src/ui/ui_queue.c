@@ -6,13 +6,8 @@
 #include <string.h>
 #include <time.h>
 
-/* ============================================================================
- * Queue Filtering, Searching & Sorting Helpers
- * ========================================================================= */
-
 static int cur_sort_mode = 0;
 
-/* Case-insensitive substring search for Queue & Archive filters */
 static bool has_substr_ci(const char *hay, const char *needle) {
     if (!needle || !needle[0]) return true;
     if (!hay || !hay[0]) return false;
@@ -28,7 +23,6 @@ static bool has_substr_ci(const char *hay, const char *needle) {
     return false;
 }
 
-/* Maps job state strictly to semantic colors (accent only on active transfer, info for resolve/mux) */
 static Clay_Color state_color(DtJobState st) {
     switch (st) {
         case DT_JOB_DOWNLOADING:       return COLORS.accent;
@@ -45,7 +39,6 @@ static Clay_Color state_color(DtJobState st) {
     }
 }
 
-/* Status sort rank so Active -> Playlist -> Paused -> Queued -> Failed -> Done */
 static int state_sort_order(DtJobState st) {
     switch (st) {
         case DT_JOB_DOWNLOADING:       return 0;
@@ -62,33 +55,30 @@ static int state_sort_order(DtJobState st) {
     }
 }
 
-/* qsort comparator ordering filtered job pointers according to cur_sort_mode */
 static int cmp_jobs(const void *pa, const void *pb) {
     const DtJobView *a = *(const DtJobView *const *)pa;
     const DtJobView *b = *(const DtJobView *const *)pb;
 
-    if (cur_sort_mode == 1) { /* Newest First */
+    if (cur_sort_mode == 1) {
         if (b->created_at != a->created_at) return (b->created_at > a->created_at) ? 1 : -1;
         return (b->id > a->id) ? 1 : ((b->id < a->id) ? -1 : 0);
-    } else if (cur_sort_mode == 2) { /* Status */
+    } else if (cur_sort_mode == 2) {
         int ra = state_sort_order(a->state);
         int rb = state_sort_order(b->state);
         if (ra != rb) return (ra > rb) ? 1 : -1;
-    } else if (cur_sort_mode == 3) { /* Site */
+    } else if (cur_sort_mode == 3) {
         int cmp = _stricmp(a->site_name, b->site_name);
         if (cmp != 0) return cmp;
-    } else if (cur_sort_mode == 4) { /* Size */
+    } else if (cur_sort_mode == 4) {
         uint64_t sa = (a->total_bytes > 0) ? a->total_bytes : a->downloaded_bytes;
         uint64_t sb = (b->total_bytes > 0) ? b->total_bytes : b->downloaded_bytes;
         if (sb != sa) return (sb > sa) ? 1 : -1;
     }
 
-    /* Mode 0 (Priority / Added) and tie-breaker: higher priority first, then older id first */
     if (b->priority != a->priority) return (b->priority > a->priority) ? 1 : -1;
     return (a->id > b->id) ? 1 : ((a->id < b->id) ? -1 : 0);
 }
 
-/* Executes primary quick action for keyboard Space shortcut or quick row action */
 void run_default_job_action(DtEngine *engine, const DtJobView *job) {
     if (!job) return;
     if (job->state == DT_JOB_QUEUED || job->state == DT_JOB_RESOLVING || job->state == DT_JOB_DOWNLOADING) {
@@ -104,7 +94,6 @@ void run_default_job_action(DtEngine *engine, const DtJobView *job) {
     }
 }
 
-/* Helper returning whether a job matches active status tab, site filter, and search query */
 static bool job_matches_filter(const DtJobView *j) {
     bool tab_ok = true;
     switch (app.queue_filter) {
@@ -132,11 +121,6 @@ static bool job_matches_filter(const DtJobView *j) {
     return true;
 }
 
-/* ============================================================================
- * Queue Rows, Virtualized List & Right-Click Context Menu
- * ========================================================================= */
-
-/* Renders one floating right-click / "..." menu item inside the job context menu */
 static bool draw_menu_item(Clay_ElementId id, Clay_String label, bool danger) {
     bool hovered = Clay_PointerOver(id);
     bool clicked = false;
@@ -162,7 +146,6 @@ static bool draw_menu_item(Clay_ElementId id, Clay_String label, bool danger) {
     return clicked;
 }
 
-/* Renders one unboxed hairline-separated row in the download queue with hover + contextual controls */
 static void draw_job_row(DtEngine *engine, const DtJobView *job, uint32_t idx, float row_h) {
     bool selected = (app.selected_job_id == job->id);
     bool menu_open_here = (app.menu_job_id == job->id);
@@ -230,7 +213,6 @@ static void draw_job_row(DtEngine *engine, const DtJobView *job, uint32_t idx, f
             }) {}
         }
 
-        /* Row 1: Video/File Title + Right Telemetry & Hover Quick Actions */
         CLAY({
             .layout = {
                 .layoutDirection = CLAY_LEFT_TO_RIGHT,
@@ -305,7 +287,6 @@ static void draw_job_row(DtEngine *engine, const DtJobView *job, uint32_t idx, f
             }
         }
 
-        /* Row 2: Source / Platform · Status · Downloaded / Total Size · ETA · Priority / Format tag */
         CLAY({
             .layout = {
                 .layoutDirection = CLAY_LEFT_TO_RIGHT,
@@ -354,7 +335,6 @@ static void draw_job_row(DtEngine *engine, const DtJobView *job, uint32_t idx, f
             }
         }
 
-        /* Row 3: Thin 4px technical progress bar for active/paused/failed jobs, subtle line otherwise */
         if (job->state == DT_JOB_DOWNLOADING || job->state == DT_JOB_RESOLVING ||
             job->state == DT_JOB_MUXING || job->state == DT_JOB_PAUSED || job->state == DT_JOB_FAILED) {
             ui_progress_bar(CLAY_IDI("Prog", idx), disp_prog, prog_col);
@@ -369,7 +349,6 @@ static void draw_job_row(DtEngine *engine, const DtJobView *job, uint32_t idx, f
     }
 }
 
-/* Virtualized scrollable queue rendered cleanly on #08090C with zero surrounding card/border */
 static void draw_job_list(DtEngine *engine, const DtJobView **filtered, int total) {
     const float ROW_H = 88.0f;
 
@@ -422,7 +401,6 @@ static void draw_job_list(DtEngine *engine, const DtJobView **filtered, int tota
     }
 }
 
-/* Floating desktop right-click / "..." context menu for a single download job */
 void draw_job_menu(DtEngine *engine, const DtSnapshot *snap) {
     if (app.menu_job_id == 0) return;
 
@@ -542,11 +520,6 @@ void draw_job_menu(DtEngine *engine, const DtSnapshot *snap) {
     }
 }
 
-/* ============================================================================
- * Modals: Batch Paste, Log Inspector, Format Picker, Archive History, Close Guard
- * ========================================================================= */
-
-/* Modal dialog for pasting 1 or 60+ URLs with live line count and quality preset override */
 void draw_add_urls_popup(DtEngine *engine) {
     if (!app.add_popup_open) return;
 
@@ -657,7 +630,6 @@ void draw_add_urls_popup(DtEngine *engine) {
     }
 }
 
-/* Modal dialog displaying error summary and raw yt-dlp log output for one job */
 void draw_log_popup(const DtSnapshot *snap) {
     if (app.log_job_id == 0) return;
 
@@ -745,7 +717,6 @@ void draw_log_popup(const DtSnapshot *snap) {
     }
 }
 
-/* Modal dialog letting the user pick a specific yt-dlp stream format for a queued/paused job */
 void draw_format_popup(DtEngine *engine, const DtSnapshot *snap) {
     if (app.fmt_job_id == 0) return;
 
@@ -879,7 +850,6 @@ void draw_format_popup(DtEngine *engine, const DtSnapshot *snap) {
     }
 }
 
-/* Searchable modal displaying the persistent SQLite download archive history */
 void draw_history_popup(DtEngine *engine) {
     if (!app.history_open) return;
 
@@ -1006,7 +976,6 @@ void draw_history_popup(DtEngine *engine) {
     }
 }
 
-/* Confirmation dialog when user attempts to close window while downloads are active */
 void draw_quit_confirm(const DtSnapshot *snap) {
     if (!app.quit_prompt_open) return;
 
@@ -1067,11 +1036,6 @@ void draw_quit_confirm(const DtSnapshot *snap) {
     }
 }
 
-/* ============================================================================
- * Main Queue Workspace Page
- * ========================================================================= */
-
-/* Renders the central Queue view: action bar, search/site/sort filters, and virtualized job rows */
 void draw_queue_page(DtEngine *engine, const DtSnapshot *snap) {
     static const char *const k_filters[] = { "All", "Active", "Queued", "Failed", "Done" };
     static const char *const k_sorts[]   = { "Priority", "Newest", "Status", "Site", "Size" };
@@ -1084,7 +1048,6 @@ void draw_queue_page(DtEngine *engine, const DtSnapshot *snap) {
         snap->counts.completed + snap->counts.skipped + snap->counts.cancelled
     };
 
-    /* Build dynamic unique site list from current jobs */
     const char *site_opts[32];
     int site_opt_count = 0;
     site_opts[site_opt_count++] = "All Sites";
@@ -1107,7 +1070,6 @@ void draw_queue_page(DtEngine *engine, const DtSnapshot *snap) {
         if (found_idx == 0) app.site_filter_name[0] = '\0';
     }
 
-    /* Top command row: prominent + Add Batch focal point + contextual utility actions */
     CLAY({
         .id = CLAY_ID("QueueToolbar"),
         .layout = {
@@ -1176,7 +1138,6 @@ void draw_queue_page(DtEngine *engine, const DtSnapshot *snap) {
         }
     }
 
-    /* Filter tabs + search box + site filter + sort dropdown */
     CLAY({
         .id = CLAY_ID("FilterStrip"),
         .layout = {
@@ -1205,7 +1166,6 @@ void draw_queue_page(DtEngine *engine, const DtSnapshot *snap) {
         ui_dropdown_w(CLAY_ID("SortModeDrop"), k_sorts, 5, &app.sort_mode, 136.0f);
     }
 
-    /* Filter & sort job pointers cleanly before virtualized rendering */
     const DtJobView **filtered = NULL;
     int filtered_count = 0;
     if (snap->job_count > 0) {

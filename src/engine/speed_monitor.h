@@ -32,4 +32,4 @@ void dt_speed_slot_end(DtSpeedTracker *t, int slot_idx);
 void dt_speed_tick(DtSpeedTracker *t, double elapsed_sec);
 void dt_speed_export(const DtSpeedTracker *t, DtSpeedTelemetry *out);
 
-#endif /* SPEED_MONITOR_H */
+#endif

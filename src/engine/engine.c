@@ -6,10 +6,6 @@
 #include <string.h>
 #include <time.h>
 
-/* ============================================================================
- * Internal Helpers (Must be called with engine->lock held unless noted)
- * ========================================================================= */
-
 static int str_ieq_cmp(const char *a, const char *b) {
     while (*a && *b) {
         int ca = tolower((unsigned char)*a);
@@ -133,10 +129,6 @@ static void join_threads(HANDLE *handles, int count) {
     }
 }
 
-/* ============================================================================
- * Worker Thread (Resolves Metadata & Runs yt-dlp Download)
- * ========================================================================= */
-
 static void finish_job(DtEngine *e, int64_t job_id, DtJobState target_state,
                                 DtErrorKind err_kind, const char *err_summary,
                                 const char *output_path, int32_t retry_count,
@@ -223,7 +215,6 @@ static void build_job_opts(DtEngine *e,
     const DtSiteRule *rule = find_site_rule(e, site_name);
     merge_job_opts(settings, rule, job_preset, out_opts);
 
-    /* Apply proxy pool only when site rule inherits global proxy and pool is enabled. */
     bool site_overrides_proxy = (rule && (rule->proxy_mode == DT_PROXY_DIRECT ||
                                           rule->proxy_mode == DT_PROXY_CUSTOM));
     if (!site_overrides_proxy && settings->proxy_pool_strategy != DT_PROXY_POOL_OFF) {
@@ -323,7 +314,6 @@ static DWORD WINAPI worker_thread(LPVOID param) {
                            rj->rec.view.retry_count, 0);
     LeaveCriticalSection(&e->lock);
 
-    /* Phase 1: Resolve metadata */
     DtResolvedMeta meta = {0};
     DtErrorKind err_kind = DT_ERR_NONE;
     char err_summary[DT_MAX_ERR] = {0};
@@ -369,7 +359,6 @@ static DWORD WINAPI worker_thread(LPVOID param) {
                                   rj->rec.view.playlist_title, rj->rec.view.playlist_count);
         job_copy = rj->rec;
 
-        /* Preserve pool_proxy_id if still using pool unless refined site overrides it */
         int64_t prev_pool_id = eff_opts.pool_proxy_id;
         char prev_proxy[sizeof(eff_opts.proxy_arg)];
         snprintf(prev_proxy, sizeof(prev_proxy), "%s", eff_opts.proxy_arg);
@@ -383,7 +372,6 @@ static DWORD WINAPI worker_thread(LPVOID param) {
     }
     LeaveCriticalSection(&e->lock);
 
-    /* Playlist safeguard check */
     if (meta.is_playlist && meta.entry_count > 1) {
         if (job_copy.view.playlist_mode == DT_PLAYLIST_ASK) {
             free_meta(&meta);
@@ -442,7 +430,6 @@ static DWORD WINAPI worker_thread(LPVOID param) {
         }
     }
 
-    /* Archive duplicate check (unless explicitly bypassed by retrying a SKIPPED job) */
     bool in_archive = false;
     if (!bypass_archive) {
         EnterCriticalSection(&e->lock);
@@ -460,7 +447,6 @@ static DWORD WINAPI worker_thread(LPVOID param) {
         goto worker_done;
     }
 
-    /* Phase 2: Download via yt-dlp into Downloads/<SiteName>/[Playlist/] */
     const char *pl_sub = (settings_copy.playlist_subfolders && job_copy.view.playlist_title[0])
                              ? job_copy.view.playlist_title
                              : NULL;
@@ -625,16 +611,11 @@ worker_done:
     return 0;
 }
 
-/* ============================================================================
- * Scheduler & Telemetry/Clipboard Tick Threads
- * ========================================================================= */
-
 static DWORD WINAPI scheduler_thread(LPVOID param) {
     DtEngine *e = (DtEngine *)param;
 
     EnterCriticalSection(&e->lock);
     while (InterlockedCompareExchange(&e->shutting_down, 0, 0) == 0) {
-        /* Reap finished worker threads outside lock so snapshots never block on thread join */
         HANDLE finished_handles[DT_MAX_WORKER_SLOTS];
         int nfinished = pop_done_workers(e, finished_handles);
         if (nfinished > 0) {
@@ -723,7 +704,6 @@ static DWORD WINAPI scheduler_thread(LPVOID param) {
             }
         }
 
-        /* Post-batch OS action trigger when an active batch finishes all queued/active work */
         if (e->batch_was_running && count_running_jobs(e) == 0) {
             bool any_pending = false;
             for (size_t i = 0; i < e->job_count; ++i) {
@@ -766,7 +746,6 @@ static DWORD WINAPI tick_thread(LPVOID param) {
     while (WaitForSingleObject(e->shutdown_event, 250) == WAIT_TIMEOUT) {
         if (InterlockedCompareExchange(&e->shutting_down, 0, 0) != 0) break;
 
-        /* 1. Clipboard auto-watcher (checked every 250 ms when enabled) */
         bool cw_enabled = false;
         char *clip_text = NULL;
         EnterCriticalSection(&e->lock);
@@ -786,7 +765,6 @@ static DWORD WINAPI tick_thread(LPVOID param) {
             }
         }
 
-        /* 2. 1 Hz speed telemetry & disk space refresh */
         uint64_t now_ms = GetTickCount64();
         if (now_ms - last_speed_ms >= 1000) {
             double elapsed = (double)(now_ms - last_speed_ms) / 1000.0;
@@ -800,10 +778,6 @@ static DWORD WINAPI tick_thread(LPVOID param) {
     }
     return 0;
 }
-
-/* ============================================================================
- * Async Tool Management & Proxy Testing Threads
- * ========================================================================= */
 
 static void on_tool_progress(const DtToolsStatus *status, void *user_data) {
     DtEngine *e = (DtEngine *)user_data;
@@ -1002,10 +976,6 @@ static DWORD WINAPI proxy_test_thread(LPVOID param) {
     free(arg);
     return 0;
 }
-
-/* ============================================================================
- * Public Lifecycle & Snapshot API
- * ========================================================================= */
 
 DtEngine *dt_init(const DtEngineConfig *cfg) {
     (void)_putenv_s("PYTHONUNBUFFERED", "1");
@@ -1266,10 +1236,6 @@ void dt_snapshot_free(DtSnapshot *snap) {
     free(snap);
 }
 
-/* ============================================================================
- * Batch & Single URL Intake
- * ========================================================================= */
-
 DtBatchIntakeResult dt_add_urls(DtEngine *e,
                                             const char *text,
                                             DtPreset preset_override) {
@@ -1303,7 +1269,6 @@ DtBatchIntakeResult dt_add_urls(DtEngine *e,
         dt_normalize_site_name(NULL, norm, rec.view.site_name, sizeof(rec.view.site_name));
 
         rec.view.state = DT_JOB_QUEUED;
-        /* Keep DT_PRESET_INHERIT intact so site_rule -> global fallback resolves at run time */
         rec.view.preset = preset_override;
         rec.view.playlist_mode = e->settings.default_playlist_mode;
         rec.view.eta_seconds = -1;
@@ -1345,10 +1310,6 @@ DtBatchIntakeResult dt_add_url_file(DtEngine *e,
     free(buf);
     return res;
 }
-
-/* ============================================================================
- * Job Controls
- * ========================================================================= */
 
 static bool stop_or_set_job_state(DtEngine *e, int64_t job_id, DtJobState target) {
     DtRuntimeJob *rj = find_job(e, job_id);
@@ -1768,10 +1729,6 @@ size_t dt_export_urls(DtEngine *e, int filter_mode, const char *utf8_file_path) 
     return count;
 }
 
-/* ============================================================================
- * Settings, Site Rules, Proxy Pool, Clipboard & Tools
- * ========================================================================= */
-
 bool dt_save_settings(DtEngine *e, const DtSettings *settings) {
     if (!e || !settings) return false;
     DtSettings clamped = *settings;
@@ -2011,10 +1968,6 @@ void dt_install_tools(DtEngine *e) {
 void dt_update_ytdlp(DtEngine *e) {
     spawn_tools_job(e, DT_TOOLS_TASK_UPDATE);
 }
-
-/* ============================================================================
- * Explorer Helpers & Formatting
- * ========================================================================= */
 
 bool dt_open_file(const char *utf8_path) {
     return win_open_file(utf8_path);

@@ -2,18 +2,11 @@
 #include "clay.h"
 #include "clay_renderer_raylib.c"
 
-/* Callback signature for custom Clay elements rendered inline by render_clay_cmds() */
 typedef void (*DtCustomRenderFn)(const Clay_RenderCommand *cmd, void *user_ctx);
 
-/* Dedicated null-terminated string scratch buffer for render_clay_cmds() text draw calls */
 static char *draw_str_buf = NULL;
 static int   draw_str_cap = 0;
 
-/*
- * UTF-8 safe text measurement callback registered with Clay_SetMeasureTextFunction().
- * Replaces stock Raylib_MeasureText (which indexes chars[i] - 32 directly and
- * crashes or reads out of bounds on non-ASCII video titles / emojis).
- */
 Clay_Dimensions measure_text_utf8(Clay_StringSlice text,
                                       Clay_TextElementConfig *config,
                                       void *userData) {
@@ -29,7 +22,6 @@ Clay_Dimensions measure_text_utf8(Clay_StringSlice text,
 
     int i = 0;
     while (i < text.length) {
-        /* Copy up to 4 bytes into a null-terminated scratch buffer for GetCodepointNext */
         char tmp[8] = { 0 };
         int rem = text.length - i;
         int copy_n = rem < 4 ? rem : 4;
@@ -61,12 +53,6 @@ Clay_Dimensions measure_text_utf8(Clay_StringSlice text,
     };
 }
 
-/*
- * Renders Clay layout commands with Raylib while fixing border corner arcs on
- * single-edge hairlines, clamping rounded-rectangle ratios on thin bars, and
- * dispatching CLAY_RENDER_COMMAND_TYPE_CUSTOM inline so custom vector elements
- * obey exact Clay z-order and scissor clipping.
- */
 void render_clay_cmds(Clay_RenderCommandArray renderCommands,
                       Font *fonts,
                       DtCustomRenderFn custom_fn,
@@ -192,7 +178,6 @@ void render_clay_cmds(Clay_RenderCommandArray renderCommands,
                                   col);
                 }
 
-                /* Only draw corner rings when BOTH adjacent edges have non-zero width */
                 if (config->cornerRadius.topLeft > 0.0f && config->width.top > 0 && config->width.left > 0) {
                     DrawRing((Vector2){ roundf(boundingBox.x + config->cornerRadius.topLeft),
                                         roundf(boundingBox.y + config->cornerRadius.topLeft) },
@@ -233,9 +218,6 @@ void render_clay_cmds(Clay_RenderCommandArray renderCommands,
     }
 }
 
-/*
- * Frees render_clay_cmds's text scratch buffer and shuts down Clay_Raylib.
- */
 void close_raylib_window(void) {
     free(draw_str_buf);
     draw_str_buf = NULL;

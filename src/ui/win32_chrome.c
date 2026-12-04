@@ -9,13 +9,11 @@
 #include <stdio.h>
 #include <string.h>
 
-/* Export discrete GPU preference hints (NVIDIA Optimus / AMD Switchable Graphics) */
 __declspec(dllexport) DWORD NvOptimusEnablement = 0x00000001;
 __declspec(dllexport) int   AmdPowerXpressRequestHighPerformance = 1;
 
 typedef HRESULT (WINAPI *DwmSetWindowAttributeFn)(HWND, DWORD, LPCVOID, DWORD);
 
-/* Must match assets/app.rc resource ID */
 #define DT_IDI_APP_ICON    101
 #define WM_DT_TRAY         (WM_APP + 42)
 #define ID_TRAY_OPEN       40001
@@ -23,7 +21,6 @@ typedef HRESULT (WINAPI *DwmSetWindowAttributeFn)(HWND, DWORD, LPCVOID, DWORD);
 #define ID_TRAY_RESUME_ALL 40003
 #define ID_TRAY_EXIT       40004
 
-/* Mirror of DtTrayAction enum defined in ui_theme.h */
 typedef enum DtWin32TrayAction {
     DT_WIN32_TRAY_NONE = 0,
     DT_WIN32_TRAY_OPEN,
@@ -51,7 +48,6 @@ static struct {
     ULONGLONG         last_tip_ms;
 } tray_state = { 0 };
 
-/* Converts a UTF-8 string into a fixed UTF-16 buffer safely */
 static void utf8_to_wide_buf(const char *src, wchar_t *dst, int dst_chars) {
     if (!dst || dst_chars <= 0) return;
     dst[0] = L'\0';
@@ -60,7 +56,6 @@ static void utf8_to_wide_buf(const char *src, wchar_t *dst, int dst_chars) {
     dst[dst_chars - 1] = L'\0';
 }
 
-/* Shows and focuses the main window cleanly when restored from the tray */
 void tray_restore_window(void) {
     if (!tray_state.hwnd) return;
     ShowWindow(tray_state.hwnd, SW_SHOW);
@@ -71,19 +66,16 @@ void tray_restore_window(void) {
     tray_state.hidden = false;
 }
 
-/* Hides the main window into the Windows system tray */
 void tray_hide_window(void) {
     if (!tray_state.hwnd) return;
     ShowWindow(tray_state.hwnd, SW_HIDE);
     tray_state.hidden = true;
 }
 
-/* Returns true while the window is minimized/hidden to the system tray */
 bool tray_is_hidden(void) {
     return tray_state.hidden;
 }
 
-/* Registers or re-registers the tray icon with the Windows shell */
 static void tray_register_icon(HWND hwnd) {
     NOTIFYICONDATAW nid = { 0 };
     nid.cbSize = sizeof(nid);
@@ -97,7 +89,6 @@ static void tray_register_icon(HWND hwnd) {
     tray_state.tray_added = (Shell_NotifyIconW(NIM_ADD, &nid) != FALSE);
 }
 
-/* Subclassed Win32 window procedure handling minimize/close-to-tray, active close guard, and tray menu */
 static LRESULT CALLBACK tray_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
         case WM_SYSCOMMAND: {
@@ -173,10 +164,6 @@ static LRESULT CALLBACK tray_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     return DefWindowProcW(hwnd, msg, wp, lp);
 }
 
-/*
- * Enables Windows 10/11 immersive dark mode for the native Win32 title bar
- * using runtime-loaded dwmapi.dll so no extra link dependency is required.
- */
 void win_set_dark_titlebar(void *hwnd) {
     if (!hwnd) return;
 
@@ -196,7 +183,6 @@ void win_set_dark_titlebar(void *hwnd) {
     FreeLibrary(dwm);
 }
 
-/* Sets taskbar/titlebar icon from embedded IDI_APP_ICON resource, subclasses WNDPROC, and adds tray icon */
 void tray_setup(void *hwnd_ptr) {
     HWND hwnd = (HWND)hwnd_ptr;
     if (!hwnd || tray_state.initialized) return;
@@ -232,12 +218,10 @@ void tray_setup(void *hwnd_ptr) {
     tray_state.initialized = true;
 }
 
-/* Waits efficiently for Win32 window/tray messages without busy-spinning CPU */
 void tray_sleep_until_msg(uint32_t timeout_ms) {
     MsgWaitForMultipleObjects(0, NULL, FALSE, (DWORD)timeout_ms, QS_ALLINPUT);
 }
 
-/* Updates close-guard / minimize-to-tray flags and refreshes tray tooltip when changed */
 void tray_sync(bool has_active_downloads, bool minimize_to_tray, const char *tooltip_utf8) {
     if (!tray_state.initialized) return;
     tray_state.has_active = has_active_downloads;
@@ -259,26 +243,22 @@ void tray_sync(bool has_active_downloads, bool minimize_to_tray, const char *too
     }
 }
 
-/* Polls and consumes any pending tray menu or tray click action */
 int tray_next_action(void) {
     int a = (int)tray_state.pending_action;
     tray_state.pending_action = DT_WIN32_TRAY_NONE;
     return a;
 }
 
-/* Polls and consumes whether window close was intercepted due to active downloads */
 bool tray_pop_close_prompt(void) {
     bool r = tray_state.close_requested;
     tray_state.close_requested = false;
     return r;
 }
 
-/* Forces window close bypassing the active-downloads close guard */
 void tray_allow_quit(void) {
     tray_state.force_close = true;
 }
 
-/* Unregisters tray icon, restores original WNDPROC, and frees loaded icon handles */
 void tray_cleanup(void) {
     if (!tray_state.initialized) return;
 
@@ -304,7 +284,6 @@ void tray_cleanup(void) {
     memset(&tray_state, 0, sizeof(tray_state));
 }
 
-/* Opens a native Windows Save File dialog for exporting queue URLs as a .txt file */
 bool win_pick_save_txt(void *hwnd_ptr,
                               const char *default_name_utf8,
                               char *out_path_utf8,

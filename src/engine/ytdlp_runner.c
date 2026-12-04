@@ -55,7 +55,6 @@ void merge_job_opts(const DtSettings *settings,
     memset(out_opts, 0, sizeof(*out_opts));
     if (!settings) return;
 
-    /* 1. Preset: job -> site rule -> global */
     if (job_preset != DT_PRESET_INHERIT) {
         out_opts->preset = job_preset;
     } else if (rule && rule->preset != DT_PRESET_INHERIT) {
@@ -67,7 +66,6 @@ void merge_job_opts(const DtSettings *settings,
         out_opts->preset = DT_PRESET_BEST;
     }
 
-    /* 2. Proxy: site rule -> global (pool proxy may override below if global/inherit) */
     if (rule && rule->proxy_mode == DT_PROXY_DIRECT) {
         out_opts->proxy_arg[0] = '\0';
     } else if (rule && rule->proxy_mode == DT_PROXY_CUSTOM) {
@@ -78,7 +76,6 @@ void merge_job_opts(const DtSettings *settings,
                                   out_opts->proxy_arg, sizeof(out_opts->proxy_arg));
     }
 
-    /* 3. Cookies: site rule -> global */
     if (rule && rule->cookie_mode != DT_COOKIE_INHERIT) {
         out_opts->cookie_mode = rule->cookie_mode;
         snprintf(out_opts->cookie_value, sizeof(out_opts->cookie_value), "%s", rule->cookie_value);
@@ -224,7 +221,6 @@ bool ytdlp_fetch_meta(const char *bin_dir,
     }
     free_arg_vec(&args);
 
-    /* Read full raw stdout (up to 16 MB) without line-splitting corruption on large playlists. */
     char *json_buf = NULL;
     size_t json_len = 0;
     bool read_ok = dt_proc_read_stdout_all(&proc, &json_buf, &json_len, 16ULL * 1024ULL * 1024ULL, cancel_flag);
@@ -459,7 +455,6 @@ bool ytdlp_make_dl_args(const char *bin_dir,
     char ytdlp_path[DT_MAX_PATH];
     snprintf(ytdlp_path, sizeof(ytdlp_path), "%s\\yt-dlp.exe", bin_dir);
 
-    /* Escape any literal '%' in directory names so yt-dlp doesn't treat them as template tokens */
     char esc_dl[DT_MAX_PATH * 2];
     char esc_site[DT_MAX_SITE * 2];
     char esc_pl[DT_MAX_TITLE * 2];

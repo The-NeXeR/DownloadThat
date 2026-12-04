@@ -14,10 +14,6 @@ typedef struct DtClipboardWatcher {
 void dt_clipboard_watcher_init(DtClipboardWatcher *cw);
 void dt_clipboard_watcher_set_enabled(DtClipboardWatcher *cw, bool enabled);
 
-/*
- * Polls `GetClipboardSequenceNumber()`. If clipboard changed and contains text
- * with URLs, returns a heap-allocated UTF-8 string (caller must free()), else NULL.
- */
 char *dt_clipboard_watcher_poll(DtClipboardWatcher *cw);
 
 bool dt_post_action_execute(DtPostBatchAction action,
@@ -28,4 +24,4 @@ bool dt_post_action_execute(DtPostBatchAction action,
                             char *out_msg,
                             size_t out_cap);
 
-#endif /* POST_ACTIONS_H */
+#endif

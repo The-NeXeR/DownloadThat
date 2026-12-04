@@ -2,11 +2,6 @@
 
 #include <stdio.h>
 
-/* ============================================================================
- * Settings Page (Engine, Speed Schedule, Tray Behavior & Managed Tools)
- * ========================================================================= */
-
-/* Renders one aligned 224px desktop form label cell on Settings page */
 static void draw_field_label(Clay_String label) {
     CLAY({
         .layout = {
@@ -20,7 +15,6 @@ static void draw_field_label(Clay_String label) {
     }
 }
 
-/* Renders clean two-column Settings view accessed from the top-left gear icon */
 void draw_settings_page(DtEngine *engine, const DtSnapshot *snap) {
     static const char *const k_presets[]     = { "Best Available", "1080p MP4", "720p MP4", "Audio MP3", "Audio Opus" };
     static const char *const k_pl_modes[]    = { "Ask Each Time", "Single Video Only", "Expand Playlist" };
@@ -44,7 +38,6 @@ void draw_settings_page(DtEngine *engine, const DtSnapshot *snap) {
         },
         .clip = { .vertical = true, .childOffset = Clay_GetScrollOffset() }
     }) {
-        /* Page Header + Back shortcut */
         CLAY({
             .layout = {
                 .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) },
@@ -62,14 +55,12 @@ void draw_settings_page(DtEngine *engine, const DtSnapshot *snap) {
             }
         }
 
-        /* Storage */
         CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER }, .childGap = 14 } }) {
             draw_field_label(CLAY_STRING("Downloads Folder"));
             ui_textbox(CLAY_ID("DlDirInput"), ds->downloads_dir, sizeof(ds->downloads_dir),
                             &app.dl_dir_len, "C:\\Downloads", false, 38.0f);
         }
 
-        /* Workers & Rate Limits */
         CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER }, .childGap = 14 } }) {
             draw_field_label(CLAY_STRING("Global Workers"));
             ui_slider(CLAY_ID("SlGlobalConc"), 1, 16, &ds->max_concurrent_global);
@@ -105,7 +96,6 @@ void draw_settings_page(DtEngine *engine, const DtSnapshot *snap) {
                       CLAY_TEXT_CONFIG({ .fontId = FONT_MD, .fontSize = FONT_SIZES[FONT_MD], .textColor = COLORS.text_primary }));
         }
 
-        /* Quiet-Hours Speed Schedule */
         CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER }, .childGap = 14 } }) {
             draw_field_label(CLAY_STRING("Quiet-Hours Schedule"));
             ui_switch(CLAY_ID("TogSched"), CLAY_STRING("Automatically cap download speed during hours"), &ds->schedule_enabled);
@@ -133,7 +123,6 @@ void draw_settings_page(DtEngine *engine, const DtSnapshot *snap) {
             }
         }
 
-        /* Default Quality / Playlists / Post-Batch */
         CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER }, .childGap = 14 } }) {
             int p_idx = (int)ds->default_preset - 1;
             if (p_idx < 0 || p_idx >= 5) p_idx = 0;
@@ -157,7 +146,6 @@ void draw_settings_page(DtEngine *engine, const DtSnapshot *snap) {
             }
         }
 
-        /* Cookies */
         CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER }, .childGap = 14 } }) {
             int cm_idx = (int)ds->cookie_mode;
             draw_field_label(CLAY_STRING("Cookies Source"));
@@ -168,7 +156,6 @@ void draw_settings_page(DtEngine *engine, const DtSnapshot *snap) {
                             &app.cookie_val_len, "Browser (chrome/firefox) or cookies.txt path", false, 38.0f);
         }
 
-        /* Toggles */
         CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER }, .childGap = 14 } }) {
             draw_field_label(CLAY_STRING("Playlist Subfolders"));
             ui_switch(CLAY_ID("TogPlSub"), CLAY_STRING("Organize expanded playlists into subfolders"), &ds->playlist_subfolders);
@@ -182,7 +169,6 @@ void draw_settings_page(DtEngine *engine, const DtSnapshot *snap) {
             ui_switch(CLAY_ID("TogMinTray"), CLAY_STRING("Keep running in Windows system tray on close/minimize"), &ds->minimize_to_tray);
         }
 
-        /* Save button + status */
         CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .padding = { 0, 0, 4, 4 },
                            .childAlignment = { .y = CLAY_ALIGN_Y_CENTER }, .childGap = 12 } }) {
             draw_field_label(CLAY_STRING(""));
@@ -206,7 +192,6 @@ void draw_settings_page(DtEngine *engine, const DtSnapshot *snap) {
 
         CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(1) } }, .backgroundColor = COLORS.separator }) {}
 
-        /* Managed Dependencies inline overview */
         CLAY({ .layout = { .layoutDirection = CLAY_TOP_TO_BOTTOM, .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 8 } }) {
             CLAY_TEXT(CLAY_STRING("Managed Dependencies"),
                       CLAY_TEXT_CONFIG({ .fontId = FONT_LG, .fontSize = FONT_SIZES[FONT_LG], .textColor = COLORS.text_primary }));

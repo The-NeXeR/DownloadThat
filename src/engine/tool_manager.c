@@ -37,7 +37,6 @@ static void on_tool_dl_chunk(uint64_t downloaded, uint64_t total, void *user_dat
     notify_tools_state(ctx->status, ctx->cb, ctx->user_data);
 }
 
-/* Runs "<exe> --version" and captures the first stdout line while honoring cancellation */
 static bool read_exe_version(const char *exe_path,
                                       volatile LONG *cancel_flag,
                                       char *out_ver,
@@ -89,7 +88,6 @@ static bool unzip_with_tar(const char *zip_path, const char *dest_dir, char *err
     return true;
 }
 
-/* Checks runtime tool presence on disk in <1 ms without spawning child processes */
 void tools_check_files(const char *bin_dir, DtToolsStatus *out_status) {
     if (!out_status) return;
     memset(out_status, 0, sizeof(*out_status));
@@ -135,7 +133,6 @@ void tools_check_files(const char *bin_dir, DtToolsStatus *out_status) {
     }
 }
 
-/* Populates version strings for installed yt-dlp and deno binaries via subprocess queries */
 void tools_read_versions(const char *bin_dir, volatile LONG *cancel_flag, DtToolsStatus *io_status) {
     if (!bin_dir || !bin_dir[0] || !io_status) return;
 
@@ -164,7 +161,6 @@ void tools_read_versions(const char *bin_dir, volatile LONG *cancel_flag, DtTool
     }
 }
 
-/* Performs full synchronous tool presence and version probe */
 void tools_probe_all(const char *bin_dir, DtToolsStatus *out_status) {
     if (!out_status) return;
     tools_check_files(bin_dir, out_status);
@@ -194,7 +190,6 @@ bool tools_install_missing(const char *bin_dir,
     char tmp_dir[DT_MAX_PATH];
     snprintf(tmp_dir, sizeof(tmp_dir), "%s\\_tmp", bin_dir);
 
-    /* 1. yt-dlp.exe */
     if (status.ytdlp.state != DT_TOOL_READY) {
         char dst[DT_MAX_PATH];
         snprintf(dst, sizeof(dst), "%s\\yt-dlp.exe", bin_dir);
@@ -224,7 +219,6 @@ bool tools_install_missing(const char *bin_dir,
         return false;
     }
 
-    /* 2. ffmpeg.exe + ffprobe.exe */
     if (status.ffmpeg.state != DT_TOOL_READY) {
         char zip_path[DT_MAX_PATH];
         char ext_dir[DT_MAX_PATH];
@@ -281,7 +275,6 @@ bool tools_install_missing(const char *bin_dir,
         return false;
     }
 
-    /* 3. deno.exe */
     if (status.deno.state != DT_TOOL_READY) {
         char zip_path[DT_MAX_PATH];
         char ext_dir[DT_MAX_PATH];
