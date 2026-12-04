@@ -197,6 +197,8 @@ extern void render_clay_cmds(Clay_RenderCommandArray renderCommands, Font *fonts
 extern void close_raylib_window(void);
 extern Clay_Dimensions measure_text_utf8(Clay_StringSlice text, Clay_TextElementConfig *config, void *userData);
 
+extern bool win_acquire_single_instance(void);
+extern void win_release_single_instance(void);
 extern void win_set_dark_titlebar(void *hwnd);
 extern void tray_setup(void *hwnd_ptr);
 extern void tray_sync(bool has_active_downloads, bool minimize_to_tray, const char *tooltip_utf8);

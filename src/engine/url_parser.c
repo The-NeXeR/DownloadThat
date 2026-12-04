@@ -249,6 +249,199 @@ static bool dt_strcasestr_ascii(const char *hay, const char *needle) {
     return false;
 }
 
+static bool dt_host_matches(const char *host, const char *domain) {
+    if (!host || !domain || !host[0] || !domain[0]) return false;
+    if (dt_stricmp_ascii(host, domain) == 0) return true;
+    size_t hlen = strlen(host);
+    size_t dlen = strlen(domain);
+    if (hlen > dlen + 1 && host[hlen - dlen - 1] == '.' &&
+        dt_stricmp_ascii(host + hlen - dlen, domain) == 0) {
+        return true;
+    }
+    return false;
+}
+
+static bool dt_path_ends_with_ci(const char *path, size_t path_len, const char *ext) {
+    if (!path || !ext) return false;
+    size_t elen = strlen(ext);
+    if (elen == 0 || path_len < elen) return false;
+    return dt_strnicmp_ascii(path + path_len - elen, ext, elen) == 0;
+}
+
+bool dt_is_media_url(const char *url) {
+    if (!url || !url[0]) return false;
+
+    const char *p = url;
+    while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') ++p;
+
+    if (dt_strnicmp_ascii(p, "https://", 8) == 0) p += 8;
+    else if (dt_strnicmp_ascii(p, "http://", 7) == 0) p += 7;
+    else return false;
+
+    const char *auth_end = p;
+    while (*auth_end && *auth_end != '/' && *auth_end != '?' && *auth_end != '#') {
+        ++auth_end;
+    }
+    if (auth_end == p) return false;
+
+    const char *host_start = p;
+    for (const char *c = p; c < auth_end; ++c) {
+        if (*c == '@') host_start = c + 1;
+    }
+    if (host_start >= auth_end) return false;
+
+    const char *host_end = auth_end;
+    if (*host_start == '[') {
+        const char *rb = host_start;
+        while (rb < auth_end && *rb != ']') ++rb;
+        if (rb < auth_end) host_end = rb + 1;
+    } else {
+        for (const char *c = host_start; c < auth_end; ++c) {
+            if (*c == ':') {
+                host_end = c;
+                break;
+            }
+        }
+    }
+
+    size_t raw_hlen = (size_t)(host_end - host_start);
+    if (raw_hlen == 0 || raw_hlen >= 256) return false;
+
+    char host[256];
+    for (size_t i = 0; i < raw_hlen; ++i) {
+        host[i] = (char)tolower((unsigned char)host_start[i]);
+    }
+    host[raw_hlen] = '\0';
+
+    const char *h = host;
+    if (strncmp(h, "www.", 4) == 0) h += 4;
+    else if (strncmp(h, "m.", 2) == 0) h += 2;
+    else if (strncmp(h, "mobile.", 7) == 0) h += 7;
+    if (!h[0]) return false;
+
+    if (strcmp(h, "localhost") == 0 || strcmp(h, "127.0.0.1") == 0 ||
+        strcmp(h, "0.0.0.0") == 0 || strcmp(h, "[::1]") == 0 ||
+        dt_host_matches(h, "local")) {
+        return false;
+    }
+
+    const char *path_start = auth_end;
+    const char *path_end = path_start;
+    while (*path_end && *path_end != '?' && *path_end != '#') ++path_end;
+    size_t path_len = (size_t)(path_end - path_start);
+
+    char path_l[512];
+    size_t copy_len = (path_len < sizeof(path_l) - 1) ? path_len : (sizeof(path_l) - 1);
+    for (size_t i = 0; i < copy_len; ++i) {
+        path_l[i] = (char)tolower((unsigned char)path_start[i]);
+    }
+    path_l[copy_len] = '\0';
+
+    static const char *const k_bad_exts[] = {
+        ".git", ".zip", ".rar", ".7z", ".tar", ".gz", ".exe", ".msi", ".dmg", ".iso",
+        ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".txt", ".md", ".json", ".xml",
+        ".yaml", ".yml", ".csv", ".html", ".htm", ".css", ".js", ".ts", ".c", ".h",
+        ".cpp", ".py", ".rs", ".go", ".java", ".png", ".jpg", ".jpeg", ".gif", ".webp",
+        ".svg", ".ico", ".bmp", ".ttf", ".otf", ".woff", ".woff2"
+    };
+    for (size_t i = 0; i < sizeof(k_bad_exts) / sizeof(k_bad_exts[0]); ++i) {
+        if (dt_path_ends_with_ci(path_l, copy_len, k_bad_exts[i])) {
+            return false;
+        }
+    }
+
+    static const char *const k_bad_domains[] = {
+        "github.com", "gitlab.com", "bitbucket.org", "stackoverflow.com", "stackexchange.com",
+        "google.com", "bing.com", "duckduckgo.com", "yahoo.com", "wikipedia.org",
+        "wikimedia.org", "amazon.com", "ebay.com", "netflix.com", "spotify.com",
+        "apple.com", "microsoft.com", "npmjs.com", "pypi.org", "crates.io",
+        "gmail.com", "outlook.com", "discord.com", "slack.com", "notion.so",
+        "figma.com", "chatgpt.com", "openai.com", "claude.ai", "paypal.com",
+        "stripe.com", "linkedin.com"
+    };
+    for (size_t i = 0; i < sizeof(k_bad_domains) / sizeof(k_bad_domains[0]); ++i) {
+        if (dt_host_matches(h, k_bad_domains[i])) {
+            return false;
+        }
+    }
+
+    static const char *const k_media_exts[] = {
+        ".mp4", ".webm", ".mkv", ".mov", ".avi", ".flv", ".m4v",
+        ".m3u8", ".mpd", ".mp3", ".m4a", ".opus", ".ogg", ".flac", ".wav", ".aac"
+    };
+    for (size_t i = 0; i < sizeof(k_media_exts) / sizeof(k_media_exts[0]); ++i) {
+        if (dt_path_ends_with_ci(path_l, copy_len, k_media_exts[i])) {
+            return true;
+        }
+    }
+
+    if (path_len <= 1) return false;
+
+    if (dt_host_matches(h, "youtube.com") ||
+        dt_host_matches(h, "music.youtube.com") ||
+        dt_host_matches(h, "youtube-nocookie.com")) {
+        return (strstr(path_l, "/watch") != NULL ||
+                strstr(path_l, "/shorts/") != NULL ||
+                strstr(path_l, "/playlist") != NULL ||
+                strstr(path_l, "/live/") != NULL ||
+                strstr(path_l, "/embed/") != NULL ||
+                strstr(path_l, "/@") != NULL ||
+                strstr(path_l, "/channel/") != NULL ||
+                strstr(path_l, "/c/") != NULL ||
+                strstr(path_l, "/clip/") != NULL);
+    }
+
+    if (dt_host_matches(h, "youtu.be")) return true;
+
+    if (dt_host_matches(h, "x.com") ||
+        dt_host_matches(h, "twitter.com") ||
+        dt_host_matches(h, "fxtwitter.com") ||
+        dt_host_matches(h, "vxtwitter.com")) {
+        return (strstr(path_l, "/status/") != NULL ||
+                strstr(path_l, "/i/broadcasts/") != NULL);
+    }
+
+    if (dt_host_matches(h, "instagram.com") || dt_host_matches(h, "instagr.am")) {
+        return (strstr(path_l, "/reel/") != NULL ||
+                strstr(path_l, "/reels/") != NULL ||
+                strstr(path_l, "/p/") != NULL ||
+                strstr(path_l, "/tv/") != NULL ||
+                strstr(path_l, "/stories/") != NULL);
+    }
+
+    if (dt_host_matches(h, "facebook.com")) {
+        return (strstr(path_l, "/watch") != NULL ||
+                strstr(path_l, "/reel") != NULL ||
+                strstr(path_l, "/videos/") != NULL ||
+                strstr(path_l, "/share/v/") != NULL ||
+                strstr(path_l, "/share/r/") != NULL);
+    }
+
+    if (dt_host_matches(h, "vk.com")) {
+        return (strstr(path_l, "/video") != NULL || strstr(path_l, "/clip") != NULL);
+    }
+
+    if (dt_host_matches(h, "bsky.app")) {
+        return (strstr(path_l, "/post/") != NULL);
+    }
+
+    static const char *const k_media_hosts[] = {
+        "tiktok.com", "twitch.tv", "reddit.com", "redd.it", "soundcloud.com",
+        "vimeo.com", "bilibili.com", "b23.tv", "bilibili.tv", "fb.watch",
+        "kick.com", "dailymotion.com", "dai.ly", "rumble.com", "odysee.com",
+        "bandcamp.com", "vkvideo.ru", "pinterest.com", "pin.it", "threads.net",
+        "threads.com", "streamable.com", "loom.com", "medal.tv", "mixcloud.com",
+        "nicovideo.jp", "coub.com", "ted.com"
+    };
+    for (size_t i = 0; i < sizeof(k_media_hosts) / sizeof(k_media_hosts[0]); ++i) {
+        if (dt_host_matches(h, k_media_hosts[i])) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 bool dt_detect_playlist_url(const char *url) {
     if (!url) return false;
     if (dt_strcasestr_ascii(url, "/playlist?")) return true;

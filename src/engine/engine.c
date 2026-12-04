@@ -6,6 +6,11 @@
 #include <string.h>
 #include <time.h>
 
+static DtBatchIntakeResult add_urls_internal(DtEngine *e,
+                                             const char *text,
+                                             DtPreset preset_override,
+                                             bool media_only);
+
 static int str_ieq_cmp(const char *a, const char *b) {
     while (*a && *b) {
         int ca = tolower((unsigned char)*a);
@@ -756,7 +761,7 @@ static DWORD WINAPI tick_thread(LPVOID param) {
         LeaveCriticalSection(&e->lock);
 
         if (clip_text) {
-            DtBatchIntakeResult r = dt_add_urls(e, clip_text, DT_PRESET_INHERIT);
+            DtBatchIntakeResult r = add_urls_internal(e, clip_text, DT_PRESET_INHERIT, true);
             free(clip_text);
             if (r.added > 0) {
                 EnterCriticalSection(&e->lock);
@@ -1236,9 +1241,10 @@ void dt_snapshot_free(DtSnapshot *snap) {
     free(snap);
 }
 
-DtBatchIntakeResult dt_add_urls(DtEngine *e,
-                                            const char *text,
-                                            DtPreset preset_override) {
+static DtBatchIntakeResult add_urls_internal(DtEngine *e,
+                                             const char *text,
+                                             DtPreset preset_override,
+                                             bool media_only) {
     DtBatchIntakeResult res = {0};
     if (!e || !text || !text[0]) return res;
 
@@ -1252,6 +1258,11 @@ DtBatchIntakeResult dt_add_urls(DtEngine *e,
 
     for (size_t i = 0; i < ext.count; ++i) {
         const char *norm = ext.urls[i];
+        if (media_only && !dt_is_media_url(norm)) {
+            res.invalid_ignored++;
+            continue;
+        }
+
         bool dup_active = false;
         bool dup_archive = false;
         dt_db_active_url_exists(e->db, norm, &dup_active);
@@ -1293,6 +1304,12 @@ DtBatchIntakeResult dt_add_urls(DtEngine *e,
 
     dt_free_extracted_urls(&ext);
     return res;
+}
+
+DtBatchIntakeResult dt_add_urls(DtEngine *e,
+                                const char *text,
+                                DtPreset preset_override) {
+    return add_urls_internal(e, text, preset_override, false);
 }
 
 DtBatchIntakeResult dt_add_url_file(DtEngine *e,

@@ -29,6 +29,9 @@ typedef enum DtWin32TrayAction {
     DT_WIN32_TRAY_EXIT
 } DtWin32TrayAction;
 
+static HANDLE g_instance_mutex = NULL;
+static UINT   g_msg_show_window = 0;
+
 static struct {
     bool              initialized;
     HWND              hwnd;
@@ -58,10 +61,8 @@ static void utf8_to_wide_buf(const char *src, wchar_t *dst, int dst_chars) {
 
 void tray_restore_window(void) {
     if (!tray_state.hwnd) return;
-    ShowWindow(tray_state.hwnd, SW_SHOW);
-    if (IsIconic(tray_state.hwnd)) {
-        ShowWindow(tray_state.hwnd, SW_RESTORE);
-    }
+    ShowWindow(tray_state.hwnd, IsIconic(tray_state.hwnd) ? SW_RESTORE : SW_SHOW);
+    BringWindowToTop(tray_state.hwnd);
     SetForegroundWindow(tray_state.hwnd);
     tray_state.hidden = false;
 }
@@ -151,6 +152,10 @@ static LRESULT CALLBACK tray_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             return 0;
         }
         default: {
+            if (g_msg_show_window != 0 && msg == g_msg_show_window) {
+                tray_state.pending_action = DT_WIN32_TRAY_OPEN;
+                return 0;
+            }
             if (tray_state.msg_taskbar_created != 0 && msg == tray_state.msg_taskbar_created) {
                 tray_register_icon(hwnd);
             }
@@ -162,6 +167,31 @@ static LRESULT CALLBACK tray_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         return CallWindowProcW(tray_state.orig_proc, hwnd, msg, wp, lp);
     }
     return DefWindowProcW(hwnd, msg, wp, lp);
+}
+
+bool win_acquire_single_instance(void) {
+    g_msg_show_window = RegisterWindowMessageW(L"DownloadThat_ShowWindow_Msg");
+    g_instance_mutex = CreateMutexW(NULL, FALSE, L"Local\\DownloadThat_SingleInstance_Mutex");
+    if (g_instance_mutex && GetLastError() == ERROR_ALREADY_EXISTS) {
+        CloseHandle(g_instance_mutex);
+        g_instance_mutex = NULL;
+        AllowSetForegroundWindow(ASFW_ANY);
+        HWND existing = FindWindowW(NULL, L"DownloadThat");
+        if (existing) {
+            PostMessageW(existing, g_msg_show_window, 0, 0);
+        } else if (g_msg_show_window != 0) {
+            PostMessageW(HWND_BROADCAST, g_msg_show_window, 0, 0);
+        }
+        return false;
+    }
+    return true;
+}
+
+void win_release_single_instance(void) {
+    if (g_instance_mutex) {
+        CloseHandle(g_instance_mutex);
+        g_instance_mutex = NULL;
+    }
 }
 
 void win_set_dark_titlebar(void *hwnd) {

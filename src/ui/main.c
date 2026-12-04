@@ -406,11 +406,20 @@ static void draw_bottom_bar(DtEngine *engine, const DtSnapshot *snap) {
 int main(int argc, char **argv) {
     const char *screenshot_path = (argc >= 3 && strcmp(argv[1], "--screenshot") == 0) ? argv[2] : NULL;
 
+    bool own_instance_lock = false;
+    if (!screenshot_path) {
+        if (!win_acquire_single_instance()) {
+            return 0;
+        }
+        own_instance_lock = true;
+    }
+
     DtEngineConfig cfg = { 0 };
     cfg.auto_bootstrap_tools = true;
     DtEngine *engine = dt_init(&cfg);
     if (!engine) {
         fprintf(stderr, "Failed to initialize DownloadThat engine.\n");
+        if (own_instance_lock) win_release_single_instance();
         return 1;
     }
 
@@ -734,5 +743,6 @@ int main(int argc, char **argv) {
     free(scratch.buf);
     free(clay_mem);
     dt_shutdown(engine);
+    if (own_instance_lock) win_release_single_instance();
     return 0;
 }

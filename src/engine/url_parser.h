@@ -15,6 +15,7 @@ DtExtractedUrls dt_extract_urls_from_text(const char *text);
 void            dt_free_extracted_urls(DtExtractedUrls *res);
 
 bool dt_normalize_url(const char *raw_url, char *out_buf, size_t out_cap);
+bool dt_is_media_url(const char *url);
 bool dt_detect_playlist_url(const char *url);
 
 void dt_sanitize_folder_name(const char *in, char *out, size_t out_cap, size_t max_chars);

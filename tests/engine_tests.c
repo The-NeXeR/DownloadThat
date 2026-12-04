@@ -162,6 +162,27 @@ static int test_playlist_site_names_escaping_and_redaction(void) {
     dt_redact_credentials("Proxy error via http://alice:supersecret@10.0.0.1:8080/test",
                           redacted, sizeof(redacted));
     DT_ASSERT_STR_EQ(redacted, "Proxy error via http://***:***@10.0.0.1:8080/test");
+
+    DT_ASSERT(dt_is_media_url("https://www.youtube.com/watch?v=dQw4w9WgXcQ"));
+    DT_ASSERT(dt_is_media_url("https://youtube.com/shorts/abc123"));
+    DT_ASSERT(dt_is_media_url("https://youtu.be/dQw4w9WgXcQ"));
+    DT_ASSERT(dt_is_media_url("https://www.tiktok.com/@creator/video/123456"));
+    DT_ASSERT(dt_is_media_url("https://x.com/user/status/123456789"));
+    DT_ASSERT(dt_is_media_url("https://www.instagram.com/reel/abc123/"));
+    DT_ASSERT(dt_is_media_url("https://www.twitch.tv/videos/98765"));
+    DT_ASSERT(dt_is_media_url("https://soundcloud.com/artist/track"));
+    DT_ASSERT(dt_is_media_url("https://artist.bandcamp.com/track/song"));
+    DT_ASSERT(dt_is_media_url("https://cdn.example.net/video/stream.mp4?token=1"));
+    DT_ASSERT(dt_is_media_url("https://cdn.example.net/live/master.m3u8"));
+
+    DT_ASSERT(!dt_is_media_url("https://github.com/The-NeXeR/DownloadThat.git"));
+    DT_ASSERT(!dt_is_media_url("https://github.com/The-NeXeR/DownloadThat"));
+    DT_ASSERT(!dt_is_media_url("https://www.google.com/search?q=downloadthat"));
+    DT_ASSERT(!dt_is_media_url("http://localhost:8080/api/status"));
+    DT_ASSERT(!dt_is_media_url("https://www.youtube.com/"));
+    DT_ASSERT(!dt_is_media_url("https://x.com/home"));
+    DT_ASSERT(!dt_is_media_url("https://example.com/docs/manual.pdf"));
+    DT_ASSERT(!dt_is_media_url("https://example.com/blog/my-post"));
     return 0;
 }
 
