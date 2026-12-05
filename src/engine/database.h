@@ -83,4 +83,11 @@ bool dt_db_archive_query(DtDb *db,
 bool dt_db_archive_delete(DtDb *db, int64_t archive_id);
 bool dt_db_archive_clear(DtDb *db);
 
+bool dt_db_meta_get(DtDb *db, const char *key, char *out_buf, size_t out_cap);
+bool dt_db_meta_set(DtDb *db, const char *key, const char *val);
+bool dt_db_save_releases(DtDb *db, const DtReleaseNote *notes, size_t count);
+bool dt_db_upsert_release(DtDb *db, const DtReleaseNote *note);
+bool dt_db_load_releases(DtDb *db, DtReleaseNote **out_notes, size_t *out_count);
+bool dt_db_find_release_by_version(DtDb *db, const char *version, DtReleaseNote *out_note);
+
 #endif

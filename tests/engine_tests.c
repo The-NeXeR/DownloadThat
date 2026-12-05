@@ -3,6 +3,7 @@
 #include <crtdbg.h>
 #endif
 
+#include "app_updater.h"
 #include "database.h"
 #include "download_engine.h"
 #include "post_actions.h"
@@ -763,6 +764,168 @@ static int test_v3_formats_priority_speed_export_archive(void) {
     return 0;
 }
 
+static int test_app_updater_and_releases(void) {
+    DT_ASSERT(dt_semver_cmp("1.1.0", "1.2.0") < 0);
+    DT_ASSERT(dt_semver_cmp("v1.2.0", "1.2.0") == 0);
+    DT_ASSERT(dt_semver_cmp("1.10.0", "1.2.0") > 0);
+    DT_ASSERT(dt_semver_cmp("1.2.0-rc1", "1.2.0") < 0);
+    DT_ASSERT(dt_semver_cmp("2.0", "1.9.9") > 0);
+
+    char hex[65] = { 0 };
+    const char *rel_body =
+        "### What's New\r\n"
+        "- Built-in font loading\r\n"
+        "- Startup toggle\r\n\r\n"
+        "**DownloadThat.exe SHA-256:**\r\n"
+        "```\r\n"
+        "A1DBE14766F82F91776E870486219E966DC49699855A34AC4EBB427BE238C067\r\n"
+        "```\r\n";
+    DT_ASSERT(dt_extract_sha256(rel_body, hex));
+    DT_ASSERT_STR_EQ(hex, "a1dbe14766f82f91776e870486219e966dc49699855a34ac4ebb427be238c067");
+    DT_ASSERT(!dt_extract_sha256("No digest here", hex));
+
+    char cleaned[2048] = { 0 };
+    dt_clean_release_body(rel_body, cleaned, sizeof(cleaned));
+    DT_ASSERT(strstr(cleaned, "### What's New") != NULL);
+    DT_ASSERT(strstr(cleaned, "- Built-in font loading") != NULL);
+    DT_ASSERT(strstr(cleaned, "a1dbe147") == NULL);
+    DT_ASSERT(strstr(cleaned, "A1DBE147") == NULL);
+    DT_ASSERT(strstr(cleaned, "SHA-256") == NULL);
+
+    const char *single_json =
+        "{"
+        "  \"tag_name\": \"v9.9.9\","
+        "  \"name\": \"v9.9.9 Test Release\","
+        "  \"draft\": false,"
+        "  \"published_at\": \"2026-12-05T14:15:35Z\","
+        "  \"html_url\": \"https://github.com/The-NeXeR/DownloadThat/releases/tag/v9.9.9\","
+        "  \"body\": \"### Bug Fixes\\r\\n- Fixed update flow\\r\\n\\r\\nSHA-256: A1DBE14766F82F91776E870486219E966DC49699855A34AC4EBB427BE238C067\","
+        "  \"assets\": ["
+        "    {\"name\": \"DownloadThat.exe\", \"browser_download_url\": \"https://example.com/DownloadThat.exe\"}"
+        "  ]"
+        "}";
+    DtReleaseNote single = { 0 };
+    DT_ASSERT(dt_parse_github_release_json(single_json, &single));
+    DT_ASSERT_STR_EQ(single.version, "9.9.9");
+    DT_ASSERT_STR_EQ(single.tag, "v9.9.9");
+    DT_ASSERT_STR_EQ(single.title, "v9.9.9 Test Release");
+    DT_ASSERT_STR_EQ(single.published_at, "2026-12-05");
+    DT_ASSERT_STR_EQ(single.asset_url, "https://example.com/DownloadThat.exe");
+    DT_ASSERT_STR_EQ(single.sha256, "a1dbe14766f82f91776e870486219e966dc49699855a34ac4ebb427be238c067");
+    DT_ASSERT(strstr(single.body, "Fixed update flow") != NULL);
+    DT_ASSERT(strstr(single.body, "A1DBE147") == NULL);
+
+    const char *arr_json =
+        "["
+        "  {\"tag_name\":\"v9.9.9\",\"name\":\"Newest\",\"draft\":false,\"published_at\":\"2026-12-05T00:00:00Z\",\"body\":\"- New\",\"assets\":[]},"
+        "  {\"tag_name\":\"v9.9.8-draft\",\"name\":\"Draft\",\"draft\":true,\"published_at\":\"2026-12-04T00:00:00Z\",\"body\":\"- Skip\",\"assets\":[]},"
+        "  {\"tag_name\":\"v1.1.0\",\"name\":\"Older\",\"draft\":false,\"published_at\":\"2026-12-04T14:15:35Z\",\"body\":\"- Old\",\"assets\":[]}"
+        "]";
+    DtReleaseNote *parsed_arr = NULL;
+    size_t parsed_n = 0;
+    DT_ASSERT(dt_parse_github_releases_array(arr_json, &parsed_arr, &parsed_n));
+    DT_ASSERT(parsed_n == 2);
+    DT_ASSERT_STR_EQ(parsed_arr[0].version, "9.9.9");
+    DT_ASSERT_STR_EQ(parsed_arr[1].version, "1.1.0");
+    dt_free_releases(parsed_arr);
+
+    char tmp_dir[MAX_PATH];
+    make_temp_test_dir("updater", tmp_dir, sizeof(tmp_dir));
+
+    char abc_path[MAX_PATH];
+    snprintf(abc_path, sizeof(abc_path), "%s\\abc.bin", tmp_dir);
+    FILE *fp = fopen(abc_path, "wb");
+    DT_ASSERT(fp != NULL);
+    fwrite("abc", 1, 3, fp);
+    fclose(fp);
+    char abc_sha[65] = { 0 };
+    char err[DT_MAX_ERR] = { 0 };
+    DT_ASSERT(dt_sha256_file(abc_path, abc_sha, err, sizeof(err)));
+    DT_ASSERT_STR_EQ(abc_sha, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    DT_ASSERT(!dt_verify_staged_exe(abc_path, abc_sha, err, sizeof(err)));
+
+    char pe_path[MAX_PATH];
+    snprintf(pe_path, sizeof(pe_path), "%s\\staged.exe", tmp_dir);
+    uint8_t pe[128] = { 0 };
+    pe[0] = 'M'; pe[1] = 'Z';
+    pe[0x3C] = 0x40;
+    pe[0x40] = 'P'; pe[0x41] = 'E'; pe[0x42] = 0; pe[0x43] = 0;
+    fp = fopen(pe_path, "wb");
+    DT_ASSERT(fp != NULL);
+    fwrite(pe, 1, sizeof(pe), fp);
+    fclose(fp);
+
+    char pe_sha[65] = { 0 };
+    DT_ASSERT(dt_sha256_file(pe_path, pe_sha, err, sizeof(err)));
+    DT_ASSERT(dt_verify_staged_exe(pe_path, pe_sha, err, sizeof(err)));
+    DT_ASSERT(!dt_verify_staged_exe(pe_path, "0000000000000000000000000000000000000000000000000000000000000000", err, sizeof(err)));
+
+    char cur_path[MAX_PATH], bak_path[MAX_PATH];
+    snprintf(cur_path, sizeof(cur_path), "%s\\app.exe", tmp_dir);
+    snprintf(bak_path, sizeof(bak_path), "%s\\app.exe.old", tmp_dir);
+    fp = fopen(cur_path, "wb");
+    DT_ASSERT(fp != NULL);
+    fwrite("OLDEXE", 1, 6, fp);
+    fclose(fp);
+    DT_ASSERT(dt_swap_exe_files(cur_path, pe_path, bak_path, err, sizeof(err)));
+    DT_ASSERT(dt_win32_file_exists(cur_path));
+    DT_ASSERT(dt_win32_file_exists(bak_path));
+    DT_ASSERT(!dt_win32_file_exists(pe_path));
+    DT_ASSERT(dt_sha256_file(cur_path, abc_sha, err, sizeof(err)));
+    DT_ASSERT_STR_EQ(abc_sha, pe_sha);
+
+    DtEngineConfig cfg = { 0 };
+    snprintf(cfg.base_dir, sizeof(cfg.base_dir), "%s\\eng", tmp_dir);
+    cfg.auto_bootstrap_tools = false;
+    cfg.auto_check_updates = false;
+    cfg.dry_run_os_actions = true;
+    DtEngine *eng = dt_init(&cfg);
+    DT_ASSERT(eng != NULL);
+
+    DtSnapshot *snap = dt_snapshot(eng);
+    DT_ASSERT(snap->settings.auto_check_updates == true);
+    DT_ASSERT_STR_EQ(snap->update.current_version, DT_APP_VERSION);
+    DtSettings mod = snap->settings;
+    dt_snapshot_free(snap);
+
+    mod.auto_check_updates = false;
+    DT_ASSERT(dt_save_settings(eng, &mod));
+    snap = dt_snapshot(eng);
+    DT_ASSERT(snap->settings.auto_check_updates == false);
+    dt_snapshot_free(snap);
+
+    DtReleaseNote wn = { 0 };
+    DT_ASSERT(!dt_get_whats_new(eng, false, &wn));
+    DT_ASSERT(dt_get_whats_new(eng, true, &wn));
+    DT_ASSERT(wn.body[0] != '\0');
+    dt_shutdown(eng);
+
+    char db_path[MAX_PATH];
+    snprintf(db_path, sizeof(db_path), "%s\\eng\\data\\downloadthat.db", tmp_dir);
+    DtDb *db = NULL;
+    DT_ASSERT(dt_db_open(db_path, &db, err, sizeof(err)));
+    DT_ASSERT(dt_db_meta_set(db, "last_seen_version", "1.0.0"));
+    DtReleaseNote recs[2] = { single, single };
+    snprintf(recs[1].tag, sizeof(recs[1].tag), "v1.1.0");
+    snprintf(recs[1].version, sizeof(recs[1].version), "1.1.0");
+    DT_ASSERT(dt_db_save_releases(db, recs, 2));
+    DtReleaseNote *loaded_r = NULL;
+    size_t loaded_n = 0;
+    DT_ASSERT(dt_db_load_releases(db, &loaded_r, &loaded_n));
+    DT_ASSERT(loaded_n == 2);
+    dt_free_releases(loaded_r);
+    dt_db_close(db);
+
+    eng = dt_init(&cfg);
+    DT_ASSERT(eng != NULL);
+    DT_ASSERT(dt_get_whats_new(eng, false, &wn));
+    DT_ASSERT(!dt_get_whats_new(eng, false, &wn));
+    dt_shutdown(eng);
+
+    win_rmtree(tmp_dir);
+    return 0;
+}
+
 int main(void) {
     printf("=== DownloadThat Engine Comprehensive Test Suite ===\n");
     RUN_TEST(test_batch_url_extraction_60_links);
@@ -773,6 +936,7 @@ int main(void) {
     RUN_TEST(test_win32_job_object_and_large_stdout);
     RUN_TEST(test_e2e_downloads_archive_playlist_bandlimit_failover);
     RUN_TEST(test_v3_formats_priority_speed_export_archive);
+    RUN_TEST(test_app_updater_and_releases);
     RUN_TEST(test_memory_and_handle_leaks);
 
     printf("\nSummary: %d/%d tests passed.\n", g_tests_run - g_tests_failed, g_tests_run);

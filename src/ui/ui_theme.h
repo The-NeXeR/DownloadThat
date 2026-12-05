@@ -123,6 +123,9 @@ typedef struct AppState {
     int64_t  fmt_job_id;
     bool     history_open;
     bool     quit_prompt_open;
+    bool     whats_new_open;
+    bool     patch_notes_open;
+    bool     update_confirm_open;
     bool     should_quit;
     int64_t  menu_job_id;
     Vector2  menu_pos;
@@ -136,6 +139,13 @@ typedef struct AppState {
     bool            archive_dirty;
     DtArchiveEntry *archive_entries;
     size_t          archive_count;
+
+    DtReleaseNote   whats_new_note;
+    DtReleaseNote  *releases;
+    size_t          release_count;
+    int32_t         releases_rev;
+    char            pending_update_exe[DT_MAX_PATH];
+    DtUpdateState   last_update_state;
 
     float      gear_angle_deg;
     float      settings_scroll_y;
@@ -215,6 +225,9 @@ extern bool win_pick_save_txt(void *hwnd_ptr, const char *default_name_utf8, cha
 extern bool win_get_auto_start(void);
 extern bool win_set_auto_start(bool enable);
 extern const unsigned char *win_get_embedded_font(int *out_size);
+extern void win_cleanup_old_exe(uint32_t old_pid);
+extern bool win_apply_update_and_relaunch(const char *staged_exe_utf8, char *err_buf, size_t err_cap);
+extern void win_show_error_box(const char *title_utf8, const char *msg_utf8);
 
 ScratchBuf  scratch_init(size_t cap);
 void          scratch_clear(ScratchBuf *fs);
@@ -252,5 +265,10 @@ void draw_quit_confirm(const DtSnapshot *snap);
 
 void draw_rules_page(DtEngine *engine, const DtSnapshot *snap);
 void draw_settings_page(DtEngine *engine, const DtSnapshot *snap);
+
+void trigger_app_update_action(DtEngine *engine, const DtSnapshot *snap);
+void draw_whats_new_popup(DtEngine *engine);
+void draw_patch_notes_popup(DtEngine *engine, const DtSnapshot *snap);
+void draw_update_confirm_popup(DtEngine *engine, const DtSnapshot *snap);
 
 #endif

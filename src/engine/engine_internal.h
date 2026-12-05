@@ -1,6 +1,7 @@
 #ifndef ENGINE_INTERNAL_H
 #define ENGINE_INTERNAL_H
 
+#include "app_updater.h"
 #include "database.h"
 #include "download_engine.h"
 #include "post_actions.h"
@@ -84,6 +85,16 @@ struct DtEngine {
     DtFormatProbeView format_probe;
     HANDLE            format_thread;
     volatile LONG     format_thread_running;
+
+    DtUpdateInfo      update;
+    HANDLE            update_thread;
+    volatile LONG     update_thread_running;
+    volatile LONG     update_cancel_flag;
+    DtHttpAbortCtrl   update_http_abort;
+
+    HANDLE            releases_thread;
+    volatile LONG     releases_thread_running;
+    DtHttpAbortCtrl   releases_http_abort;
 };
 
 #endif

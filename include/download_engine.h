@@ -9,6 +9,8 @@
 extern "C" {
 #endif
 
+#define DT_APP_VERSION       "1.2.0"
+#define DT_GITHUB_REPO       "The-NeXeR/DownloadThat"
 #define DT_SPEED_HISTORY_LEN 120
 #define DT_MAX_URL           2048
 #define DT_MAX_PATH          1024
@@ -20,6 +22,9 @@ extern "C" {
 #define DT_MAX_PROXY_USER    128
 #define DT_MAX_PROXY_PASS    128
 #define DT_MAX_COOKIE_VAL    512
+#define DT_MAX_RELEASE_NAME  128
+#define DT_MAX_RELEASE_DATE  32
+#define DT_MAX_RELEASE_BODY  8192
 
 typedef enum DtJobState {
     DT_JOB_QUEUED = 0,
@@ -113,12 +118,23 @@ typedef enum DtFormatProbeState {
     DT_FMT_PROBE_ERROR
 } DtFormatProbeState;
 
+typedef enum DtUpdateState {
+    DT_UPDATE_IDLE = 0,
+    DT_UPDATE_CHECKING,
+    DT_UPDATE_UP_TO_DATE,
+    DT_UPDATE_AVAILABLE,
+    DT_UPDATE_DOWNLOADING,
+    DT_UPDATE_READY_TO_INSTALL,
+    DT_UPDATE_ERROR
+} DtUpdateState;
+
 typedef struct DtEngineConfig {
     char base_dir[DT_MAX_PATH];
     char downloads_dir[DT_MAX_PATH];
     char db_path[DT_MAX_PATH];
     char bin_dir[DT_MAX_PATH];
     bool auto_bootstrap_tools;
+    bool auto_check_updates;
     bool dry_run_os_actions;
 } DtEngineConfig;
 
@@ -147,6 +163,7 @@ typedef struct DtSettings {
     int32_t             schedule_end_hour;
     uint32_t            schedule_limit_kbps;
     bool                minimize_to_tray;
+    bool                auto_check_updates;
 } DtSettings;
 
 typedef struct DtSiteRule {
@@ -286,9 +303,43 @@ typedef struct DtArchiveEntry {
     int64_t downloaded_at;
 } DtArchiveEntry;
 
+typedef struct DtReleaseNote {
+    char version[DT_MAX_VERSION];
+    char tag[DT_MAX_VERSION];
+    char title[DT_MAX_RELEASE_NAME];
+    char published_at[DT_MAX_RELEASE_DATE];
+    char body[DT_MAX_RELEASE_BODY];
+    char html_url[DT_MAX_URL];
+    char asset_url[DT_MAX_URL];
+    char sha256[65];
+} DtReleaseNote;
+
+typedef struct DtUpdateInfo {
+    DtUpdateState state;
+    char          current_version[DT_MAX_VERSION];
+    char          latest_version[DT_MAX_VERSION];
+    char          release_title[DT_MAX_RELEASE_NAME];
+    char          published_at[DT_MAX_RELEASE_DATE];
+    char          release_notes[DT_MAX_RELEASE_BODY];
+    char          release_url[DT_MAX_URL];
+    char          asset_url[DT_MAX_URL];
+    char          expected_sha256[65];
+    char          staged_path[DT_MAX_PATH];
+    float         progress_01;
+    uint64_t      downloaded_bytes;
+    uint64_t      total_bytes;
+    char          error[DT_MAX_ERR];
+    bool          read_only_dir;
+    bool          user_initiated;
+    bool          releases_loading;
+    char          releases_error[DT_MAX_ERR];
+    int32_t       releases_rev;
+} DtUpdateInfo;
+
 typedef struct DtSnapshot {
     DtSettings        settings;
     DtToolsStatus     tools;
+    DtUpdateInfo      update;
     DtSpeedTelemetry  speed;
     DtDiskInfo        disk;
     DtQueueCounts     counts;
@@ -374,6 +425,15 @@ bool dt_set_clip_watch(DtEngine *engine, bool enabled);
 
 void dt_install_tools(DtEngine *engine);
 void dt_update_ytdlp(DtEngine *engine);
+
+void   dt_check_update(DtEngine *engine);
+void   dt_download_update(DtEngine *engine);
+void   dt_cancel_update(DtEngine *engine);
+void   dt_fetch_releases(DtEngine *engine);
+size_t dt_query_releases(DtEngine *engine, DtReleaseNote **out_notes);
+void   dt_free_releases(DtReleaseNote *notes);
+bool   dt_get_whats_new(DtEngine *engine, bool force_show, DtReleaseNote *out_note);
+bool   dt_open_url(const char *url_utf8);
 
 bool dt_open_file(const char *utf8_path);
 bool dt_open_folder(const char *utf8_path);

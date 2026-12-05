@@ -982,6 +982,301 @@ static DWORD WINAPI proxy_test_thread(LPVOID param) {
     return 0;
 }
 
+typedef struct DtUpdateTaskArg {
+    DtEngine *engine;
+    bool      download;
+    bool      user_initiated;
+} DtUpdateTaskArg;
+
+static void update_download_progress(uint64_t downloaded, uint64_t total, void *user_data) {
+    DtEngine *e = (DtEngine *)user_data;
+    if (!e) return;
+    EnterCriticalSection(&e->lock);
+    e->update.downloaded_bytes = downloaded;
+    e->update.total_bytes = total;
+    e->update.progress_01 = (total > 0) ? ((float)downloaded / (float)total) : 0.0f;
+    if (e->update.progress_01 > 1.0f) e->update.progress_01 = 1.0f;
+    LeaveCriticalSection(&e->lock);
+}
+
+static DWORD WINAPI update_worker_thread(LPVOID param) {
+    DtUpdateTaskArg *arg = (DtUpdateTaskArg *)param;
+    DtEngine *e = arg->engine;
+    bool do_download = arg->download;
+    bool user_init = arg->user_initiated;
+    free(arg);
+
+    char proxy_url[DT_MAX_URL] = { 0 };
+    char proxy_user[DT_MAX_PROXY_USER] = { 0 };
+    char proxy_pass[DT_MAX_PROXY_PASS] = { 0 };
+    char asset_url[DT_MAX_URL] = { 0 };
+    char expected_sha[65] = { 0 };
+
+    EnterCriticalSection(&e->lock);
+    snprintf(proxy_url, sizeof(proxy_url), "%s", e->settings.proxy_url);
+    snprintf(proxy_user, sizeof(proxy_user), "%s", e->settings.proxy_user);
+    snprintf(proxy_pass, sizeof(proxy_pass), "%s", e->settings.proxy_pass);
+    snprintf(asset_url, sizeof(asset_url), "%s", e->update.asset_url);
+    snprintf(expected_sha, sizeof(expected_sha), "%s", e->update.expected_sha256);
+    LeaveCriticalSection(&e->lock);
+
+    if (!do_download) {
+        char url[DT_MAX_URL];
+        snprintf(url, sizeof(url), "https://api.github.com/repos/%s/releases/latest", DT_GITHUB_REPO);
+        char *body = NULL;
+        size_t body_len = 0;
+        char err[DT_MAX_ERR] = { 0 };
+
+        bool ok = dt_http_get_text(url, proxy_url, proxy_user, proxy_pass,
+                                   2u * 1024u * 1024u, &e->update_cancel_flag,
+                                   &e->update_http_abort, &body, &body_len,
+                                   err, sizeof(err));
+        DtReleaseNote note = { 0 };
+        if (ok && (!dt_parse_github_release_json(body, &note) || !note.version[0])) {
+            snprintf(err, sizeof(err), "Invalid release metadata from GitHub");
+            ok = false;
+        }
+        free(body);
+
+        char exe_dir[DT_MAX_PATH] = { 0 };
+        bool writable = dt_win32_get_exe_dir(exe_dir, sizeof(exe_dir)) && dt_win32_dir_writable(exe_dir);
+
+        EnterCriticalSection(&e->lock);
+        if (InterlockedCompareExchange(&e->shutting_down, 0, 0) == 0) {
+            if (!ok) {
+                if (user_init) {
+                    e->update.state = DT_UPDATE_ERROR;
+                    snprintf(e->update.error, sizeof(e->update.error), "%s",
+                             err[0] ? err : "Failed to check for updates");
+                } else {
+                    e->update.state = DT_UPDATE_IDLE;
+                    e->update.error[0] = '\0';
+                }
+            } else if (dt_semver_cmp(note.version, DT_APP_VERSION) > 0 && note.asset_url[0]) {
+                e->update.state = DT_UPDATE_AVAILABLE;
+                snprintf(e->update.latest_version, sizeof(e->update.latest_version), "%s", note.version);
+                snprintf(e->update.release_title, sizeof(e->update.release_title), "%s", note.title);
+                snprintf(e->update.published_at, sizeof(e->update.published_at), "%s", note.published_at);
+                snprintf(e->update.release_notes, sizeof(e->update.release_notes), "%s", note.body);
+                snprintf(e->update.release_url, sizeof(e->update.release_url), "%s", note.html_url);
+                snprintf(e->update.asset_url, sizeof(e->update.asset_url), "%s", note.asset_url);
+                snprintf(e->update.expected_sha256, sizeof(e->update.expected_sha256), "%s", note.sha256);
+                e->update.read_only_dir = !writable;
+                e->update.error[0] = '\0';
+            } else {
+                e->update.state = DT_UPDATE_UP_TO_DATE;
+                snprintf(e->update.latest_version, sizeof(e->update.latest_version), "%s",
+                         note.version[0] ? note.version : DT_APP_VERSION);
+                e->update.error[0] = '\0';
+            }
+        }
+        InterlockedExchange(&e->update_thread_running, 0);
+        LeaveCriticalSection(&e->lock);
+        return 0;
+    }
+
+    char exe_path[DT_MAX_PATH] = { 0 };
+    char exe_dir[DT_MAX_PATH] = { 0 };
+    if (!dt_win32_get_exe_path(exe_path, sizeof(exe_path)) ||
+        !dt_win32_get_exe_dir(exe_dir, sizeof(exe_dir))) {
+        EnterCriticalSection(&e->lock);
+        e->update.state = DT_UPDATE_ERROR;
+        snprintf(e->update.error, sizeof(e->update.error), "Could not resolve executable path");
+        InterlockedExchange(&e->update_thread_running, 0);
+        LeaveCriticalSection(&e->lock);
+        return 0;
+    }
+
+    if (!dt_win32_dir_writable(exe_dir)) {
+        EnterCriticalSection(&e->lock);
+        e->update.read_only_dir = true;
+        e->update.state = DT_UPDATE_ERROR;
+        snprintf(e->update.error, sizeof(e->update.error),
+                 "Application folder is read-only; open release page manually");
+        InterlockedExchange(&e->update_thread_running, 0);
+        LeaveCriticalSection(&e->lock);
+        return 0;
+    }
+
+    char staged_path[DT_MAX_PATH] = { 0 };
+    snprintf(staged_path, sizeof(staged_path), "%s.new", exe_path);
+
+    char err[DT_MAX_ERR] = { 0 };
+    bool dl_ok = dt_http_download_file(
+        asset_url, staged_path, proxy_url, proxy_user, proxy_pass,
+        update_download_progress, e, &e->update_cancel_flag, &e->update_http_abort,
+        err, sizeof(err));
+
+    if (dl_ok) {
+        if (!dt_verify_staged_exe(staged_path, expected_sha, err, sizeof(err))) {
+            dt_win32_delete_file(staged_path);
+            dl_ok = false;
+        }
+    }
+
+    bool cancelled = (InterlockedCompareExchange(&e->update_cancel_flag, 0, 0) != 0);
+    if (!dl_ok) {
+        dt_win32_delete_file(staged_path);
+    }
+
+    EnterCriticalSection(&e->lock);
+    if (InterlockedCompareExchange(&e->shutting_down, 0, 0) == 0) {
+        if (!dl_ok) {
+            if (cancelled) {
+                e->update.state = DT_UPDATE_AVAILABLE;
+                e->update.progress_01 = 0.0f;
+                e->update.downloaded_bytes = 0;
+                e->update.total_bytes = 0;
+                e->update.error[0] = '\0';
+            } else {
+                e->update.state = DT_UPDATE_ERROR;
+                snprintf(e->update.error, sizeof(e->update.error), "%s",
+                         err[0] ? err : "Update download failed");
+            }
+        } else {
+            dt_db_meta_set(e->db, "pending_update_version", e->update.latest_version);
+            dt_db_meta_set(e->db, "pending_update_title", e->update.release_title);
+            dt_db_meta_set(e->db, "pending_update_date", e->update.published_at);
+            dt_db_meta_set(e->db, "pending_update_body", e->update.release_notes);
+            dt_db_meta_set(e->db, "pending_update_url", e->update.release_url);
+
+            DtReleaseNote cached = { 0 };
+            snprintf(cached.version, sizeof(cached.version), "%s", e->update.latest_version);
+            snprintf(cached.tag, sizeof(cached.tag), "v%s", e->update.latest_version);
+            snprintf(cached.title, sizeof(cached.title), "%s", e->update.release_title);
+            snprintf(cached.published_at, sizeof(cached.published_at), "%s", e->update.published_at);
+            snprintf(cached.body, sizeof(cached.body), "%s", e->update.release_notes);
+            snprintf(cached.html_url, sizeof(cached.html_url), "%s", e->update.release_url);
+            snprintf(cached.asset_url, sizeof(cached.asset_url), "%s", e->update.asset_url);
+            snprintf(cached.sha256, sizeof(cached.sha256), "%s", e->update.expected_sha256);
+            dt_db_upsert_release(e->db, &cached);
+
+            snprintf(e->update.staged_path, sizeof(e->update.staged_path), "%s", staged_path);
+            e->update.progress_01 = 1.0f;
+            e->update.error[0] = '\0';
+            e->update.state = DT_UPDATE_READY_TO_INSTALL;
+        }
+    }
+    InterlockedExchange(&e->update_thread_running, 0);
+    LeaveCriticalSection(&e->lock);
+    return 0;
+}
+
+static DWORD WINAPI releases_worker_thread(LPVOID param) {
+    DtEngine *e = (DtEngine *)param;
+
+    char proxy_url[DT_MAX_URL] = { 0 };
+    char proxy_user[DT_MAX_PROXY_USER] = { 0 };
+    char proxy_pass[DT_MAX_PROXY_PASS] = { 0 };
+    EnterCriticalSection(&e->lock);
+    snprintf(proxy_url, sizeof(proxy_url), "%s", e->settings.proxy_url);
+    snprintf(proxy_user, sizeof(proxy_user), "%s", e->settings.proxy_user);
+    snprintf(proxy_pass, sizeof(proxy_pass), "%s", e->settings.proxy_pass);
+    LeaveCriticalSection(&e->lock);
+
+    char url[DT_MAX_URL];
+    snprintf(url, sizeof(url), "https://api.github.com/repos/%s/releases?per_page=20", DT_GITHUB_REPO);
+    char *body = NULL;
+    size_t body_len = 0;
+    char err[DT_MAX_ERR] = { 0 };
+
+    bool ok = dt_http_get_text(url, proxy_url, proxy_user, proxy_pass,
+                               4u * 1024u * 1024u, NULL,
+                               &e->releases_http_abort, &body, &body_len,
+                               err, sizeof(err));
+    DtReleaseNote *notes = NULL;
+    size_t count = 0;
+    if (ok && !dt_parse_github_releases_array(body, &notes, &count)) {
+        snprintf(err, sizeof(err), "Failed to parse release history");
+        ok = false;
+    }
+    free(body);
+
+    EnterCriticalSection(&e->lock);
+    if (InterlockedCompareExchange(&e->shutting_down, 0, 0) == 0) {
+        if (ok) {
+            if (count > 0) {
+                dt_db_save_releases(e->db, notes, count);
+            }
+            e->update.releases_rev++;
+            e->update.releases_error[0] = '\0';
+        } else {
+            snprintf(e->update.releases_error, sizeof(e->update.releases_error), "%s",
+                     err[0] ? err : "Failed to load patch notes");
+        }
+        e->update.releases_loading = false;
+    }
+    InterlockedExchange(&e->releases_thread_running, 0);
+    LeaveCriticalSection(&e->lock);
+    free(notes);
+    return 0;
+}
+
+static void spawn_update_task(DtEngine *e, bool download, bool user_initiated) {
+    if (!e) return;
+    EnterCriticalSection(&e->lock);
+    if (InterlockedCompareExchange(&e->update_thread_running, 1, 0) != 0) {
+        LeaveCriticalSection(&e->lock);
+        return;
+    }
+    HANDLE prev = e->update_thread;
+    e->update_thread = NULL;
+    LeaveCriticalSection(&e->lock);
+
+    if (prev) {
+        WaitForSingleObject(prev, INFINITE);
+        CloseHandle(prev);
+    }
+
+    EnterCriticalSection(&e->lock);
+    if (InterlockedCompareExchange(&e->shutting_down, 0, 0) != 0) {
+        InterlockedExchange(&e->update_thread_running, 0);
+        LeaveCriticalSection(&e->lock);
+        return;
+    }
+
+    if (download && !e->update.asset_url[0]) {
+        InterlockedExchange(&e->update_thread_running, 0);
+        LeaveCriticalSection(&e->lock);
+        return;
+    }
+
+    DtUpdateTaskArg *arg = (DtUpdateTaskArg *)calloc(1, sizeof(DtUpdateTaskArg));
+    if (!arg) {
+        InterlockedExchange(&e->update_thread_running, 0);
+        LeaveCriticalSection(&e->lock);
+        return;
+    }
+    arg->engine = e;
+    arg->download = download;
+    arg->user_initiated = user_initiated;
+
+    InterlockedExchange(&e->update_cancel_flag, 0);
+    dt_http_abort_reset(&e->update_http_abort);
+    e->update.user_initiated = user_initiated;
+    e->update.error[0] = '\0';
+    if (download) {
+        e->update.state = DT_UPDATE_DOWNLOADING;
+        e->update.progress_01 = 0.0f;
+        e->update.downloaded_bytes = 0;
+        e->update.total_bytes = 0;
+        e->update.staged_path[0] = '\0';
+    } else {
+        e->update.state = DT_UPDATE_CHECKING;
+    }
+
+    e->update_thread = CreateThread(NULL, 0, update_worker_thread, arg, 0, NULL);
+    if (!e->update_thread) {
+        free(arg);
+        InterlockedExchange(&e->update_thread_running, 0);
+        e->update.state = user_initiated ? DT_UPDATE_ERROR : DT_UPDATE_IDLE;
+        if (user_initiated) {
+            snprintf(e->update.error, sizeof(e->update.error), "Failed to spawn update thread");
+        }
+    }
+    LeaveCriticalSection(&e->lock);
+}
+
 DtEngine *dt_init(const DtEngineConfig *cfg) {
     (void)_putenv_s("PYTHONUNBUFFERED", "1");
     (void)_putenv_s("PYTHONUTF8", "1");
@@ -993,11 +1288,17 @@ DtEngine *dt_init(const DtEngineConfig *cfg) {
     InitializeCriticalSection(&e->lock);
     InitializeConditionVariable(&e->sched_cv);
     dt_http_abort_init(&e->http_abort);
+    dt_http_abort_init(&e->update_http_abort);
+    dt_http_abort_init(&e->releases_http_abort);
     dt_speed_init(&e->speed);
     dt_proxy_pool_init(&e->proxy_pool);
     dt_clipboard_watcher_init(&e->clipboard);
+    e->update.state = DT_UPDATE_IDLE;
+    snprintf(e->update.current_version, sizeof(e->update.current_version), "%s", DT_APP_VERSION);
     e->shutdown_event = CreateEventW(NULL, TRUE, FALSE, NULL);
     if (!e->shutdown_event) {
+        dt_http_abort_destroy(&e->releases_http_abort);
+        dt_http_abort_destroy(&e->update_http_abort);
         dt_http_abort_destroy(&e->http_abort);
         DeleteCriticalSection(&e->lock);
         free(e);
@@ -1047,6 +1348,8 @@ DtEngine *dt_init(const DtEngineConfig *cfg) {
     char db_err[256] = {0};
     if (!dt_db_open(e->db_path, &e->db, db_err, sizeof(db_err))) {
         CloseHandle(e->shutdown_event);
+        dt_http_abort_destroy(&e->releases_http_abort);
+        dt_http_abort_destroy(&e->update_http_abort);
         dt_http_abort_destroy(&e->http_abort);
         DeleteCriticalSection(&e->lock);
         free(e);
@@ -1088,6 +1391,9 @@ DtEngine *dt_init(const DtEngineConfig *cfg) {
             spawn_tools_job(e, DT_TOOLS_TASK_PROBE_VERSIONS);
         }
     }
+    if (cfg && cfg->auto_check_updates && e->settings.auto_check_updates) {
+        spawn_update_task(e, false, false);
+    }
 
     return e;
 }
@@ -1097,8 +1403,11 @@ void dt_shutdown(DtEngine *e) {
 
     InterlockedExchange(&e->shutting_down, 1);
     InterlockedExchange(&e->tools_cancel_flag, 1);
+    InterlockedExchange(&e->update_cancel_flag, 1);
     SetEvent(e->shutdown_event);
     dt_http_abort_trigger(&e->http_abort);
+    dt_http_abort_trigger(&e->update_http_abort);
+    dt_http_abort_trigger(&e->releases_http_abort);
 
     EnterCriticalSection(&e->lock);
     for (int i = 0; i < DT_MAX_WORKER_SLOTS; ++i) {
@@ -1130,6 +1439,14 @@ void dt_shutdown(DtEngine *e) {
         WaitForSingleObject(e->format_thread, INFINITE);
         CloseHandle(e->format_thread);
     }
+    if (e->update_thread) {
+        WaitForSingleObject(e->update_thread, INFINITE);
+        CloseHandle(e->update_thread);
+    }
+    if (e->releases_thread) {
+        WaitForSingleObject(e->releases_thread, INFINITE);
+        CloseHandle(e->releases_thread);
+    }
 
     for (int i = 0; i < DT_MAX_WORKER_SLOTS; ++i) {
         if (e->workers[i].thread) {
@@ -1139,6 +1456,8 @@ void dt_shutdown(DtEngine *e) {
     }
 
     CloseHandle(e->shutdown_event);
+    dt_http_abort_destroy(&e->releases_http_abort);
+    dt_http_abort_destroy(&e->update_http_abort);
     dt_http_abort_destroy(&e->http_abort);
     dt_db_close(e->db);
     dt_proxy_pool_free(&e->proxy_pool);
@@ -1157,6 +1476,7 @@ DtSnapshot *dt_snapshot(DtEngine *e) {
     EnterCriticalSection(&e->lock);
     snap->settings = e->settings;
     snap->tools = e->tools;
+    snap->update = e->update;
     dt_speed_export(&e->speed, &snap->speed);
     snap->disk = e->disk;
     snap->proxy_test = e->proxy_test;
@@ -1984,6 +2304,106 @@ void dt_install_tools(DtEngine *e) {
 
 void dt_update_ytdlp(DtEngine *e) {
     spawn_tools_job(e, DT_TOOLS_TASK_UPDATE);
+}
+
+void dt_check_update(DtEngine *e) {
+    spawn_update_task(e, false, true);
+}
+
+void dt_download_update(DtEngine *e) {
+    spawn_update_task(e, true, true);
+}
+
+void dt_cancel_update(DtEngine *e) {
+    if (!e) return;
+    InterlockedExchange(&e->update_cancel_flag, 1);
+    dt_http_abort_trigger(&e->update_http_abort);
+}
+
+void dt_fetch_releases(DtEngine *e) {
+    if (!e) return;
+    EnterCriticalSection(&e->lock);
+    if (InterlockedCompareExchange(&e->releases_thread_running, 1, 0) != 0) {
+        LeaveCriticalSection(&e->lock);
+        return;
+    }
+    HANDLE prev = e->releases_thread;
+    e->releases_thread = NULL;
+    LeaveCriticalSection(&e->lock);
+
+    if (prev) {
+        WaitForSingleObject(prev, INFINITE);
+        CloseHandle(prev);
+    }
+
+    EnterCriticalSection(&e->lock);
+    if (InterlockedCompareExchange(&e->shutting_down, 0, 0) != 0) {
+        InterlockedExchange(&e->releases_thread_running, 0);
+        LeaveCriticalSection(&e->lock);
+        return;
+    }
+    dt_http_abort_reset(&e->releases_http_abort);
+    e->update.releases_loading = true;
+    e->update.releases_error[0] = '\0';
+    e->releases_thread = CreateThread(NULL, 0, releases_worker_thread, e, 0, NULL);
+    if (!e->releases_thread) {
+        InterlockedExchange(&e->releases_thread_running, 0);
+        e->update.releases_loading = false;
+        snprintf(e->update.releases_error, sizeof(e->update.releases_error),
+                 "Failed to start release fetch thread");
+    }
+    LeaveCriticalSection(&e->lock);
+}
+
+size_t dt_query_releases(DtEngine *e, DtReleaseNote **out_notes) {
+    if (out_notes) *out_notes = NULL;
+    if (!e || !out_notes) return 0;
+    size_t count = 0;
+    EnterCriticalSection(&e->lock);
+    dt_db_load_releases(e->db, out_notes, &count);
+    LeaveCriticalSection(&e->lock);
+    return count;
+}
+
+void dt_free_releases(DtReleaseNote *notes) {
+    free(notes);
+}
+
+bool dt_get_whats_new(DtEngine *e, bool force_show, DtReleaseNote *out_note) {
+    if (!e || !out_note) return false;
+    memset(out_note, 0, sizeof(*out_note));
+
+    EnterCriticalSection(&e->lock);
+    char last_ver[DT_MAX_VERSION] = { 0 };
+    dt_db_meta_get(e->db, "last_seen_version", last_ver, sizeof(last_ver));
+    bool should_show = force_show ||
+                       (last_ver[0] != '\0' && dt_semver_cmp(DT_APP_VERSION, last_ver) != 0);
+    dt_db_meta_set(e->db, "last_seen_version", DT_APP_VERSION);
+
+    if (should_show) {
+        char pend_ver[DT_MAX_VERSION] = { 0 };
+        dt_db_meta_get(e->db, "pending_update_version", pend_ver, sizeof(pend_ver));
+        if (pend_ver[0] && dt_semver_cmp(pend_ver, DT_APP_VERSION) == 0) {
+            snprintf(out_note->version, sizeof(out_note->version), "%s", pend_ver);
+            snprintf(out_note->tag, sizeof(out_note->tag), "v%s", pend_ver);
+            dt_db_meta_get(e->db, "pending_update_title", out_note->title, sizeof(out_note->title));
+            dt_db_meta_get(e->db, "pending_update_date", out_note->published_at, sizeof(out_note->published_at));
+            dt_db_meta_get(e->db, "pending_update_body", out_note->body, sizeof(out_note->body));
+            dt_db_meta_get(e->db, "pending_update_url", out_note->html_url, sizeof(out_note->html_url));
+            dt_db_meta_set(e->db, "pending_update_version", "");
+        } else if (!dt_db_find_release_by_version(e->db, DT_APP_VERSION, out_note)) {
+            dt_fill_builtin_whats_new(out_note);
+        }
+        if (!out_note->body[0]) {
+            dt_fill_builtin_whats_new(out_note);
+        }
+    }
+    LeaveCriticalSection(&e->lock);
+    return should_show;
+}
+
+bool dt_open_url(const char *url_utf8) {
+    return win_open_url(url_utf8);
 }
 
 bool dt_open_file(const char *utf8_path) {

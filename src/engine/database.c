@@ -91,7 +91,8 @@ static bool db_migrate(sqlite3 *conn, char *err_buf, size_t err_cap) {
         "  schedule_start_hour INTEGER NOT NULL DEFAULT 9,"
         "  schedule_end_hour INTEGER NOT NULL DEFAULT 18,"
         "  schedule_limit_kbps INTEGER NOT NULL DEFAULT 2000,"
-        "  minimize_to_tray INTEGER NOT NULL DEFAULT 1"
+        "  minimize_to_tray INTEGER NOT NULL DEFAULT 1,"
+        "  auto_check_updates INTEGER NOT NULL DEFAULT 1"
         ");"
 
         "CREATE TABLE IF NOT EXISTS site_rules ("
@@ -153,7 +154,19 @@ static bool db_migrate(sqlite3 *conn, char *err_buf, size_t err_cap) {
         "  UNIQUE(site_name, video_id, norm_url)"
         ");"
         "CREATE INDEX IF NOT EXISTS idx_archive_lookup ON archive(site_name, video_id);"
-        "CREATE INDEX IF NOT EXISTS idx_archive_url ON archive(norm_url);";
+        "CREATE INDEX IF NOT EXISTS idx_archive_url ON archive(norm_url);"
+
+        "CREATE TABLE IF NOT EXISTS releases_cache ("
+        "  tag TEXT PRIMARY KEY,"
+        "  version TEXT NOT NULL,"
+        "  title TEXT NOT NULL DEFAULT '',"
+        "  published_at TEXT NOT NULL DEFAULT '',"
+        "  body TEXT NOT NULL DEFAULT '',"
+        "  html_url TEXT NOT NULL DEFAULT '',"
+        "  asset_url TEXT NOT NULL DEFAULT '',"
+        "  sha256 TEXT NOT NULL DEFAULT '',"
+        "  sort_order INTEGER NOT NULL DEFAULT 0"
+        ");";
 
     if (!db_run_sql(conn, k_base_schema, err_buf, err_cap)) return false;
 
@@ -169,13 +182,14 @@ static bool db_migrate(sqlite3 *conn, char *err_buf, size_t err_cap) {
         !add_column_if_missing(conn, "settings", "schedule_end_hour", "INTEGER NOT NULL DEFAULT 18", err_buf, err_cap) ||
         !add_column_if_missing(conn, "settings", "schedule_limit_kbps", "INTEGER NOT NULL DEFAULT 2000", err_buf, err_cap) ||
         !add_column_if_missing(conn, "settings", "minimize_to_tray", "INTEGER NOT NULL DEFAULT 1", err_buf, err_cap) ||
+        !add_column_if_missing(conn, "settings", "auto_check_updates", "INTEGER NOT NULL DEFAULT 1", err_buf, err_cap) ||
         !add_column_if_missing(conn, "jobs", "playlist_title", "TEXT NOT NULL DEFAULT ''", err_buf, err_cap) ||
         !add_column_if_missing(conn, "jobs", "priority", "INTEGER NOT NULL DEFAULT 0", err_buf, err_cap) ||
         !add_column_if_missing(conn, "jobs", "format_id", "TEXT NOT NULL DEFAULT ''", err_buf, err_cap)) {
         return false;
     }
 
-    return db_run_sql(conn, "INSERT OR REPLACE INTO schema_meta(key, value) VALUES('version', '3');",
+    return db_run_sql(conn, "INSERT OR REPLACE INTO schema_meta(key, value) VALUES('version', '4');",
                       err_buf, err_cap);
 }
 
@@ -272,6 +286,7 @@ void settings_defaults(DtSettings *s, const char *default_downloads_dir) {
     s->schedule_end_hour = 18;
     s->schedule_limit_kbps = 2000;
     s->minimize_to_tray = true;
+    s->auto_check_updates = true;
 }
 
 bool dt_db_load_settings(DtDb *db, DtSettings *s, const char *default_downloads_dir) {
@@ -284,7 +299,8 @@ bool dt_db_load_settings(DtDb *db, DtSettings *s, const char *default_downloads_
         "bandwidth_limit_kbps, proxy_url, proxy_user, proxy_pass, proxy_pool_strategy, "
         "cookie_mode, cookie_value, clipboard_watcher_enabled, playlist_subfolders, "
         "post_batch_action, quick_limit_kbps, quick_limit_active, schedule_enabled, "
-        "schedule_start_hour, schedule_end_hour, schedule_limit_kbps, minimize_to_tray "
+        "schedule_start_hour, schedule_end_hour, schedule_limit_kbps, minimize_to_tray, "
+        "auto_check_updates "
         "FROM settings WHERE id = 1;";
 
     sqlite3_stmt *st = NULL;
@@ -317,6 +333,7 @@ bool dt_db_load_settings(DtDb *db, DtSettings *s, const char *default_downloads_
         s->schedule_end_hour = sqlite3_column_int(st, 21);
         s->schedule_limit_kbps = (uint32_t)sqlite3_column_int(st, 22);
         s->minimize_to_tray = (sqlite3_column_int(st, 23) != 0);
+        s->auto_check_updates = (sqlite3_column_int(st, 24) != 0);
     }
     sqlite3_finalize(st);
 
@@ -335,8 +352,9 @@ bool dt_db_save_settings(DtDb *db, const DtSettings *s) {
         "  bandwidth_limit_kbps, proxy_url, proxy_user, proxy_pass, proxy_pool_strategy,"
         "  cookie_mode, cookie_value, clipboard_watcher_enabled, playlist_subfolders,"
         "  post_batch_action, quick_limit_kbps, quick_limit_active, schedule_enabled,"
-        "  schedule_start_hour, schedule_end_hour, schedule_limit_kbps, minimize_to_tray"
-        ") VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+        "  schedule_start_hour, schedule_end_hour, schedule_limit_kbps, minimize_to_tray,"
+        "  auto_check_updates"
+        ") VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
         "ON CONFLICT(id) DO UPDATE SET "
         "  downloads_dir=excluded.downloads_dir,"
         "  max_concurrent_global=excluded.max_concurrent_global,"
@@ -361,7 +379,8 @@ bool dt_db_save_settings(DtDb *db, const DtSettings *s) {
         "  schedule_start_hour=excluded.schedule_start_hour,"
         "  schedule_end_hour=excluded.schedule_end_hour,"
         "  schedule_limit_kbps=excluded.schedule_limit_kbps,"
-        "  minimize_to_tray=excluded.minimize_to_tray;";
+        "  minimize_to_tray=excluded.minimize_to_tray,"
+        "  auto_check_updates=excluded.auto_check_updates;";
 
     sqlite3_stmt *st = NULL;
     if (sqlite3_prepare_v2(db->conn, sql, -1, &st, NULL) != SQLITE_OK) return false;
@@ -390,6 +409,7 @@ bool dt_db_save_settings(DtDb *db, const DtSettings *s) {
     sqlite3_bind_int(st, 22, s->schedule_end_hour);
     sqlite3_bind_int(st, 23, (int)s->schedule_limit_kbps);
     sqlite3_bind_int(st, 24, s->minimize_to_tray ? 1 : 0);
+    sqlite3_bind_int(st, 25, s->auto_check_updates ? 1 : 0);
 
     int rc = sqlite3_step(st);
     sqlite3_finalize(st);
@@ -970,4 +990,159 @@ bool dt_db_archive_delete(DtDb *db, int64_t archive_id) {
 bool dt_db_archive_clear(DtDb *db) {
     if (!db || !db->conn) return false;
     return db_run_sql(db->conn, "DELETE FROM archive;", NULL, 0);
+}
+
+static void read_release_row(sqlite3_stmt *st, DtReleaseNote *r) {
+    memset(r, 0, sizeof(*r));
+    col_str(st, 0, r->tag, sizeof(r->tag));
+    col_str(st, 1, r->version, sizeof(r->version));
+    col_str(st, 2, r->title, sizeof(r->title));
+    col_str(st, 3, r->published_at, sizeof(r->published_at));
+    col_str(st, 4, r->body, sizeof(r->body));
+    col_str(st, 5, r->html_url, sizeof(r->html_url));
+    col_str(st, 6, r->asset_url, sizeof(r->asset_url));
+    col_str(st, 7, r->sha256, sizeof(r->sha256));
+}
+
+bool dt_db_meta_get(DtDb *db, const char *key, char *out_buf, size_t out_cap) {
+    if (out_buf && out_cap > 0) out_buf[0] = '\0';
+    if (!db || !db->conn || !key || !key[0] || !out_buf || out_cap == 0) return false;
+
+    const char *sql = "SELECT value FROM schema_meta WHERE key=?;";
+    sqlite3_stmt *st = NULL;
+    if (sqlite3_prepare_v2(db->conn, sql, -1, &st, NULL) != SQLITE_OK) return false;
+    sqlite3_bind_text(st, 1, key, -1, SQLITE_TRANSIENT);
+    bool found = false;
+    if (sqlite3_step(st) == SQLITE_ROW) {
+        col_str(st, 0, out_buf, out_cap);
+        found = true;
+    }
+    sqlite3_finalize(st);
+    return found;
+}
+
+bool dt_db_meta_set(DtDb *db, const char *key, const char *val) {
+    if (!db || !db->conn || !key || !key[0]) return false;
+    const char *sql = "INSERT OR REPLACE INTO schema_meta(key, value) VALUES(?, ?);";
+    sqlite3_stmt *st = NULL;
+    if (sqlite3_prepare_v2(db->conn, sql, -1, &st, NULL) != SQLITE_OK) return false;
+    sqlite3_bind_text(st, 1, key, -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(st, 2, val ? val : "", -1, SQLITE_TRANSIENT);
+    int rc = sqlite3_step(st);
+    sqlite3_finalize(st);
+    return rc == SQLITE_DONE;
+}
+
+static bool insert_release_stmt(sqlite3_stmt *st, const DtReleaseNote *r, int order) {
+    sqlite3_reset(st);
+    sqlite3_clear_bindings(st);
+    sqlite3_bind_text(st, 1, r->tag[0] ? r->tag : r->version, -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(st, 2, r->version, -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(st, 3, r->title, -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(st, 4, r->published_at, -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(st, 5, r->body, -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(st, 6, r->html_url, -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(st, 7, r->asset_url, -1, SQLITE_TRANSIENT);
+    sqlite3_bind_text(st, 8, r->sha256, -1, SQLITE_TRANSIENT);
+    sqlite3_bind_int(st, 9, order);
+    return sqlite3_step(st) == SQLITE_DONE;
+}
+
+bool dt_db_save_releases(DtDb *db, const DtReleaseNote *notes, size_t count) {
+    if (!db || !db->conn) return false;
+    if (!dt_db_begin(db)) return false;
+    if (!db_run_sql(db->conn, "DELETE FROM releases_cache;", NULL, 0)) {
+        dt_db_rollback(db);
+        return false;
+    }
+
+    const char *sql =
+        "INSERT OR REPLACE INTO releases_cache "
+        "(tag, version, title, published_at, body, html_url, asset_url, sha256, sort_order) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);";
+    sqlite3_stmt *st = NULL;
+    if (sqlite3_prepare_v2(db->conn, sql, -1, &st, NULL) != SQLITE_OK) {
+        dt_db_rollback(db);
+        return false;
+    }
+
+    bool ok = true;
+    for (size_t i = 0; i < count; ++i) {
+        if (!insert_release_stmt(st, &notes[i], (int)i)) {
+            ok = false;
+            break;
+        }
+    }
+    sqlite3_finalize(st);
+
+    if (!ok) {
+        dt_db_rollback(db);
+        return false;
+    }
+    return dt_db_commit(db);
+}
+
+bool dt_db_upsert_release(DtDb *db, const DtReleaseNote *note) {
+    if (!db || !db->conn || !note || !note->version[0]) return false;
+    const char *sql =
+        "INSERT OR REPLACE INTO releases_cache "
+        "(tag, version, title, published_at, body, html_url, asset_url, sha256, sort_order) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, -1);";
+    sqlite3_stmt *st = NULL;
+    if (sqlite3_prepare_v2(db->conn, sql, -1, &st, NULL) != SQLITE_OK) return false;
+    bool ok = insert_release_stmt(st, note, -1);
+    sqlite3_finalize(st);
+    return ok;
+}
+
+bool dt_db_load_releases(DtDb *db, DtReleaseNote **out_notes, size_t *out_count) {
+    if (!db || !db->conn || !out_notes || !out_count) return false;
+    *out_notes = NULL;
+    *out_count = 0;
+
+    const char *sql =
+        "SELECT tag, version, title, published_at, body, html_url, asset_url, sha256 "
+        "FROM releases_cache ORDER BY sort_order ASC;";
+    sqlite3_stmt *st = NULL;
+    if (sqlite3_prepare_v2(db->conn, sql, -1, &st, NULL) != SQLITE_OK) return false;
+
+    size_t cap = 0;
+    while (sqlite3_step(st) == SQLITE_ROW) {
+        if (*out_count == cap) {
+            size_t next = cap ? cap * 2 : 8;
+            DtReleaseNote *arr = (DtReleaseNote *)realloc(*out_notes, next * sizeof(DtReleaseNote));
+            if (!arr) {
+                free(*out_notes);
+                *out_notes = NULL;
+                *out_count = 0;
+                sqlite3_finalize(st);
+                return false;
+            }
+            *out_notes = arr;
+            cap = next;
+        }
+        read_release_row(st, &(*out_notes)[(*out_count)++]);
+    }
+    sqlite3_finalize(st);
+    return true;
+}
+
+bool dt_db_find_release_by_version(DtDb *db, const char *version, DtReleaseNote *out_note) {
+    if (!db || !db->conn || !version || !version[0] || !out_note) return false;
+    const char *sql =
+        "SELECT tag, version, title, published_at, body, html_url, asset_url, sha256 "
+        "FROM releases_cache WHERE version=? OR tag=? LIMIT 1;";
+    sqlite3_stmt *st = NULL;
+    if (sqlite3_prepare_v2(db->conn, sql, -1, &st, NULL) != SQLITE_OK) return false;
+    sqlite3_bind_text(st, 1, version, -1, SQLITE_TRANSIENT);
+    char vtag[DT_MAX_VERSION];
+    snprintf(vtag, sizeof(vtag), "v%s", version);
+    sqlite3_bind_text(st, 2, vtag, -1, SQLITE_TRANSIENT);
+    bool found = false;
+    if (sqlite3_step(st) == SQLITE_ROW) {
+        read_release_row(st, out_note);
+        found = true;
+    }
+    sqlite3_finalize(st);
+    return found;
 }

@@ -6,6 +6,7 @@
 #include <shellapi.h>
 #include <objbase.h>
 #include <powrprof.h>
+#include <bcrypt.h>
 
 #include <ctype.h>
 #include <stdio.h>
@@ -94,6 +95,29 @@ bool dt_win32_get_exe_dir(char *out_utf8, size_t out_cap) {
         }
     }
     return dt_wide_to_utf8_buf(wpath, out_utf8, out_cap);
+}
+
+bool dt_win32_get_exe_path(char *out_utf8, size_t out_cap) {
+    if (!out_utf8 || out_cap == 0) return false;
+    wchar_t wpath[MAX_PATH * 4];
+    DWORD len = GetModuleFileNameW(NULL, wpath, (DWORD)(sizeof(wpath) / sizeof(wpath[0])));
+    if (len == 0 || len >= (DWORD)(sizeof(wpath) / sizeof(wpath[0]))) return false;
+    return dt_wide_to_utf8_buf(wpath, out_utf8, out_cap);
+}
+
+bool dt_win32_dir_writable(const char *dir_utf8) {
+    if (!dir_utf8 || dir_utf8[0] == '\0') return false;
+    char probe[1200];
+    snprintf(probe, sizeof(probe), "%s\\.dt_write_test_%lu.tmp",
+             dir_utf8, (unsigned long)GetCurrentProcessId());
+    wchar_t *wprobe = dt_utf8_to_wide(probe);
+    if (!wprobe) return false;
+    HANDLE h = CreateFileW(wprobe, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS,
+                           FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, NULL);
+    free(wprobe);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    CloseHandle(h);
+    return true;
 }
 
 bool win_mkdirs(const char *dir_utf8) {
@@ -545,6 +569,18 @@ bool win_show_in_explorer(const char *path_utf8) {
         res = ShellExecuteW(NULL, L"open", w, NULL, NULL, SW_SHOWNORMAL);
     }
     free(w);
+    return ((INT_PTR)res) > 32;
+}
+
+bool win_open_url(const char *url_utf8) {
+    if (!url_utf8) return false;
+    if (strncmp(url_utf8, "https://", 8) != 0 && strncmp(url_utf8, "http://", 7) != 0) {
+        return false;
+    }
+    wchar_t *wurl = dt_utf8_to_wide(url_utf8);
+    if (!wurl) return false;
+    HINSTANCE res = ShellExecuteW(NULL, L"open", wurl, NULL, NULL, SW_SHOWNORMAL);
+    free(wurl);
     return ((INT_PTR)res) > 32;
 }
 
@@ -1424,6 +1460,308 @@ bool dt_http_download_file(const char *url_utf8,
         DeleteFileW(wtmp);
     }
     free(wtmp);
+    return ok;
+}
+
+bool dt_http_get_text(const char *url_utf8,
+                      const char *proxy_url,
+                      const char *proxy_user,
+                      const char *proxy_pass,
+                      size_t max_bytes,
+                      volatile LONG *cancel_flag,
+                      DtHttpAbortCtrl *abort_ctrl,
+                      char **out_body,
+                      size_t *out_len,
+                      char *err_buf,
+                      size_t err_cap) {
+    if (out_body) *out_body = NULL;
+    if (out_len) *out_len = 0;
+    if (!url_utf8 || !out_body || max_bytes == 0) return false;
+
+    wchar_t *wurl = dt_utf8_to_wide(url_utf8);
+    if (!wurl) return false;
+
+    URL_COMPONENTS uc = {0};
+    uc.dwStructSize = sizeof(uc);
+    wchar_t host[256] = {0};
+    wchar_t path[2048] = {0};
+    uc.lpszHostName = host;
+    uc.dwHostNameLength = (DWORD)(sizeof(host) / sizeof(host[0]));
+    uc.lpszUrlPath = path;
+    uc.dwUrlPathLength = (DWORD)(sizeof(path) / sizeof(path[0]));
+
+    if (!WinHttpCrackUrl(wurl, 0, 0, &uc)) {
+        dt_format_win32_err(GetLastError(), err_buf, err_cap);
+        free(wurl);
+        return false;
+    }
+    free(wurl);
+
+    DWORD access_type = WINHTTP_ACCESS_TYPE_DEFAULT_PROXY;
+    wchar_t wproxy_str[512] = {0};
+    DtParsedProxy px = {0};
+    if (proxy_url && proxy_url[0]) {
+        dt_parse_proxy_url(proxy_url, proxy_user, proxy_pass, &px);
+        if (px.valid && strncmp(px.scheme, "http", 4) == 0) {
+            char hp[320];
+            snprintf(hp, sizeof(hp), "%s:%u", px.host, (unsigned)px.port);
+            dt_utf8_to_wide_buf(hp, wproxy_str, sizeof(wproxy_str) / sizeof(wproxy_str[0]));
+            access_type = WINHTTP_ACCESS_TYPE_NAMED_PROXY;
+        }
+    }
+
+    if (abort_ctrl) {
+        EnterCriticalSection(&abort_ctrl->lock);
+        bool aborted = abort_ctrl->aborted;
+        LeaveCriticalSection(&abort_ctrl->lock);
+        if (aborted) {
+            if (err_buf && err_cap) snprintf(err_buf, err_cap, "Cancelled");
+            return false;
+        }
+    }
+
+    HINTERNET hSession = WinHttpOpen(
+        L"DownloadThat/1.2.0",
+        access_type,
+        access_type == WINHTTP_ACCESS_TYPE_NAMED_PROXY ? wproxy_str : WINHTTP_NO_PROXY_NAME,
+        WINHTTP_NO_PROXY_BYPASS,
+        0);
+    if (!hSession) {
+        dt_format_win32_err(GetLastError(), err_buf, err_cap);
+        return false;
+    }
+
+    if (abort_ctrl) {
+        EnterCriticalSection(&abort_ctrl->lock);
+        if (abort_ctrl->aborted) {
+            LeaveCriticalSection(&abort_ctrl->lock);
+            WinHttpCloseHandle(hSession);
+            if (err_buf && err_cap) snprintf(err_buf, err_cap, "Cancelled");
+            return false;
+        }
+        abort_ctrl->active_session = hSession;
+        LeaveCriticalSection(&abort_ctrl->lock);
+    }
+
+    WinHttpSetTimeouts(hSession, 10000, 15000, 15000, 30000);
+    DWORD redirect_policy = WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS;
+    WinHttpSetOption(hSession, WINHTTP_OPTION_REDIRECT_POLICY, &redirect_policy, sizeof(redirect_policy));
+
+    HINTERNET hConnect = WinHttpConnect(hSession, host, uc.nPort, 0);
+    if (!hConnect) {
+        dt_format_win32_err(GetLastError(), err_buf, err_cap);
+        dt_close_session_safe(abort_ctrl, hSession);
+        return false;
+    }
+
+    DWORD req_flags = (uc.nScheme == INTERNET_SCHEME_HTTPS) ? WINHTTP_FLAG_SECURE : 0;
+    HINTERNET hRequest = WinHttpOpenRequest(hConnect, L"GET", path[0] ? path : L"/",
+                                            NULL, WINHTTP_NO_REFERER,
+                                            WINHTTP_DEFAULT_ACCEPT_TYPES, req_flags);
+    if (!hRequest) {
+        dt_format_win32_err(GetLastError(), err_buf, err_cap);
+        WinHttpCloseHandle(hConnect);
+        dt_close_session_safe(abort_ctrl, hSession);
+        return false;
+    }
+
+    if (px.valid && px.user[0]) {
+        wchar_t *wu = dt_utf8_to_wide(px.user);
+        wchar_t *wp = dt_utf8_to_wide(px.pass);
+        if (wu && wp) {
+            WinHttpSetCredentials(hRequest, WINHTTP_AUTH_TARGET_PROXY,
+                                  WINHTTP_AUTH_SCHEME_BASIC, wu, wp, NULL);
+        }
+        free(wu);
+        free(wp);
+    }
+
+    static const wchar_t k_headers[] = L"Accept: application/vnd.github+json\r\n";
+    if (!WinHttpSendRequest(hRequest, k_headers, (DWORD)-1L,
+                            WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
+        !WinHttpReceiveResponse(hRequest, NULL)) {
+        dt_format_win32_err(GetLastError(), err_buf, err_cap);
+        WinHttpCloseHandle(hRequest);
+        WinHttpCloseHandle(hConnect);
+        dt_close_session_safe(abort_ctrl, hSession);
+        return false;
+    }
+
+    DWORD status_code = 0;
+    DWORD sc_size = sizeof(status_code);
+    WinHttpQueryHeaders(hRequest, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                        WINHTTP_HEADER_NAME_BY_INDEX, &status_code, &sc_size, WINHTTP_NO_HEADER_INDEX);
+    if (status_code < 200 || status_code >= 300) {
+        if (err_buf && err_cap) snprintf(err_buf, err_cap, "HTTP %lu", (unsigned long)status_code);
+        WinHttpCloseHandle(hRequest);
+        WinHttpCloseHandle(hConnect);
+        dt_close_session_safe(abort_ctrl, hSession);
+        return false;
+    }
+
+    size_t cap = 4096;
+    size_t len = 0;
+    char *body = (char *)malloc(cap);
+    if (!body) {
+        WinHttpCloseHandle(hRequest);
+        WinHttpCloseHandle(hConnect);
+        dt_close_session_safe(abort_ctrl, hSession);
+        return false;
+    }
+
+    bool ok = true;
+    uint8_t chunk_buf[16384];
+    for (;;) {
+        if (cancel_flag && InterlockedCompareExchange(cancel_flag, 0, 0) != 0) {
+            if (err_buf && err_cap) snprintf(err_buf, err_cap, "Cancelled");
+            ok = false;
+            break;
+        }
+        DWORD avail = 0;
+        if (!WinHttpQueryDataAvailable(hRequest, &avail)) {
+            dt_format_win32_err(GetLastError(), err_buf, err_cap);
+            ok = false;
+            break;
+        }
+        if (avail == 0) break;
+
+        while (avail > 0) {
+            if (cancel_flag && InterlockedCompareExchange(cancel_flag, 0, 0) != 0) {
+                if (err_buf && err_cap) snprintf(err_buf, err_cap, "Cancelled");
+                ok = false;
+                break;
+            }
+            DWORD want = avail > sizeof(chunk_buf) ? (DWORD)sizeof(chunk_buf) : avail;
+            DWORD nread = 0;
+            if (!WinHttpReadData(hRequest, chunk_buf, want, &nread)) {
+                dt_format_win32_err(GetLastError(), err_buf, err_cap);
+                ok = false;
+                break;
+            }
+            if (nread == 0) {
+                avail = 0;
+                break;
+            }
+            if (len + nread + 1 > max_bytes) {
+                if (err_buf && err_cap) snprintf(err_buf, err_cap, "Response exceeds limit");
+                ok = false;
+                break;
+            }
+            if (len + nread + 1 > cap) {
+                size_t next_cap = cap * 2;
+                while (next_cap < len + nread + 1) next_cap *= 2;
+                char *nb = (char *)realloc(body, next_cap);
+                if (!nb) {
+                    ok = false;
+                    break;
+                }
+                body = nb;
+                cap = next_cap;
+            }
+            memcpy(body + len, chunk_buf, nread);
+            len += nread;
+            avail -= nread;
+        }
+        if (!ok) break;
+    }
+
+    WinHttpCloseHandle(hRequest);
+    WinHttpCloseHandle(hConnect);
+    dt_close_session_safe(abort_ctrl, hSession);
+
+    if (!ok) {
+        free(body);
+        return false;
+    }
+    body[len] = '\0';
+    *out_body = body;
+    if (out_len) *out_len = len;
+    return true;
+}
+
+bool dt_sha256_file(const char *path_utf8,
+                    char out_hex[65],
+                    char *err_buf,
+                    size_t err_cap) {
+    if (out_hex) out_hex[0] = '\0';
+    if (!path_utf8 || !out_hex) return false;
+
+    wchar_t *wpath = dt_utf8_to_wide(path_utf8);
+    if (!wpath) return false;
+
+    HANDLE hFile = CreateFileW(wpath, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                               NULL, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, NULL);
+    free(wpath);
+    if (hFile == INVALID_HANDLE_VALUE) {
+        dt_format_win32_err(GetLastError(), err_buf, err_cap);
+        return false;
+    }
+
+    BCRYPT_ALG_HANDLE hAlg = NULL;
+    BCRYPT_HASH_HANDLE hHash = NULL;
+    PBYTE hash_obj = NULL;
+    BYTE digest[32] = {0};
+    DWORD obj_len = 0, cb_data = 0, hash_len = 0;
+    bool ok = false;
+
+    NTSTATUS st = BCryptOpenAlgorithmProvider(&hAlg, BCRYPT_SHA256_ALGORITHM, NULL, 0);
+    if (st != 0) {
+        if (err_buf && err_cap) snprintf(err_buf, err_cap, "SHA-256 provider init failed");
+        goto cleanup;
+    }
+    st = BCryptGetProperty(hAlg, BCRYPT_OBJECT_LENGTH, (PBYTE)&obj_len, sizeof(DWORD), &cb_data, 0);
+    if (st != 0 || obj_len == 0) {
+        if (err_buf && err_cap) snprintf(err_buf, err_cap, "SHA-256 object length failed");
+        goto cleanup;
+    }
+    st = BCryptGetProperty(hAlg, BCRYPT_HASH_LENGTH, (PBYTE)&hash_len, sizeof(DWORD), &cb_data, 0);
+    if (st != 0 || hash_len != sizeof(digest)) {
+        if (err_buf && err_cap) snprintf(err_buf, err_cap, "SHA-256 digest length failed");
+        goto cleanup;
+    }
+    hash_obj = (PBYTE)malloc(obj_len);
+    if (!hash_obj) goto cleanup;
+
+    st = BCryptCreateHash(hAlg, &hHash, hash_obj, obj_len, NULL, 0, 0);
+    if (st != 0) {
+        if (err_buf && err_cap) snprintf(err_buf, err_cap, "SHA-256 hash create failed");
+        goto cleanup;
+    }
+
+    uint8_t buf[65536];
+    for (;;) {
+        DWORD nread = 0;
+        if (!ReadFile(hFile, buf, sizeof(buf), &nread, NULL)) {
+            dt_format_win32_err(GetLastError(), err_buf, err_cap);
+            goto cleanup;
+        }
+        if (nread == 0) break;
+        st = BCryptHashData(hHash, buf, nread, 0);
+        if (st != 0) {
+            if (err_buf && err_cap) snprintf(err_buf, err_cap, "SHA-256 hash update failed");
+            goto cleanup;
+        }
+    }
+
+    st = BCryptFinishHash(hHash, digest, sizeof(digest), 0);
+    if (st != 0) {
+        if (err_buf && err_cap) snprintf(err_buf, err_cap, "SHA-256 finish failed");
+        goto cleanup;
+    }
+
+    static const char k_hex[] = "0123456789abcdef";
+    for (int i = 0; i < 32; ++i) {
+        out_hex[i * 2]     = k_hex[(digest[i] >> 4) & 0x0F];
+        out_hex[i * 2 + 1] = k_hex[digest[i] & 0x0F];
+    }
+    out_hex[64] = '\0';
+    ok = true;
+
+cleanup:
+    if (hHash) BCryptDestroyHash(hHash);
+    if (hash_obj) free(hash_obj);
+    if (hAlg) BCryptCloseAlgorithmProvider(hAlg, 0);
+    CloseHandle(hFile);
     return ok;
 }
 

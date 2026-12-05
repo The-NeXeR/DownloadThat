@@ -406,3 +406,90 @@ const unsigned char *win_get_embedded_font(int *out_size) {
     if (out_size) *out_size = (int)sz;
     return (const unsigned char *)ptr;
 }
+
+void win_cleanup_old_exe(uint32_t old_pid) {
+    if (old_pid != 0) {
+        HANDLE hp = OpenProcess(SYNCHRONIZE, FALSE, (DWORD)old_pid);
+        if (hp) {
+            WaitForSingleObject(hp, 4000);
+            CloseHandle(hp);
+        }
+    }
+
+    wchar_t exe_w[MAX_PATH * 2];
+    DWORD len = GetModuleFileNameW(NULL, exe_w, (DWORD)(sizeof(exe_w) / sizeof(exe_w[0])));
+    if (len == 0 || len >= (DWORD)(sizeof(exe_w) / sizeof(exe_w[0]))) return;
+
+    wchar_t old_w[MAX_PATH * 2];
+    wchar_t new_w[MAX_PATH * 2];
+    wchar_t tmp_w[MAX_PATH * 2];
+    swprintf_s(old_w, sizeof(old_w) / sizeof(old_w[0]), L"%ls.old", exe_w);
+    swprintf_s(new_w, sizeof(new_w) / sizeof(new_w[0]), L"%ls.new", exe_w);
+    swprintf_s(tmp_w, sizeof(tmp_w) / sizeof(tmp_w[0]), L"%ls.new.tmp", exe_w);
+
+    for (int attempt = 0; attempt < 20; ++attempt) {
+        if (DeleteFileW(old_w) || GetLastError() == ERROR_FILE_NOT_FOUND) {
+            break;
+        }
+        Sleep(100);
+    }
+    DeleteFileW(new_w);
+    DeleteFileW(tmp_w);
+}
+
+bool win_apply_update_and_relaunch(const char *staged_exe_utf8, char *err_buf, size_t err_cap) {
+    if (!staged_exe_utf8 || !staged_exe_utf8[0]) return false;
+
+    wchar_t exe_w[MAX_PATH * 2];
+    DWORD len = GetModuleFileNameW(NULL, exe_w, (DWORD)(sizeof(exe_w) / sizeof(exe_w[0])));
+    if (len == 0 || len >= (DWORD)(sizeof(exe_w) / sizeof(exe_w[0]))) {
+        if (err_buf && err_cap) snprintf(err_buf, err_cap, "Failed to query executable path");
+        return false;
+    }
+
+    wchar_t staged_w[MAX_PATH * 2];
+    staged_w[0] = L'\0';
+    utf8_to_wide_buf(staged_exe_utf8, staged_w, (int)(sizeof(staged_w) / sizeof(staged_w[0])));
+    if (!staged_w[0]) return false;
+
+    wchar_t old_w[MAX_PATH * 2];
+    swprintf_s(old_w, sizeof(old_w) / sizeof(old_w[0]), L"%ls.old", exe_w);
+
+    if (!MoveFileExW(exe_w, old_w, MOVEFILE_REPLACE_EXISTING)) {
+        if (err_buf && err_cap) snprintf(err_buf, err_cap, "Could not rename current executable");
+        return false;
+    }
+
+    if (!MoveFileExW(staged_w, exe_w, MOVEFILE_REPLACE_EXISTING)) {
+        MoveFileExW(old_w, exe_w, MOVEFILE_REPLACE_EXISTING);
+        if (err_buf && err_cap) snprintf(err_buf, err_cap, "Could not move updated executable into place");
+        return false;
+    }
+
+    wchar_t cmd_w[MAX_PATH * 2 + 96];
+    swprintf_s(cmd_w, sizeof(cmd_w) / sizeof(cmd_w[0]),
+               L"\"%ls\" --updated --cleanup-pid %lu", exe_w, (unsigned long)GetCurrentProcessId());
+
+    STARTUPINFOW si = { 0 };
+    si.cb = sizeof(si);
+    PROCESS_INFORMATION pi = { 0 };
+    if (!CreateProcessW(exe_w, cmd_w, NULL, NULL, FALSE,
+                        CREATE_NEW_PROCESS_GROUP, NULL, NULL, &si, &pi)) {
+        MoveFileExW(exe_w, staged_w, MOVEFILE_REPLACE_EXISTING);
+        MoveFileExW(old_w, exe_w, MOVEFILE_REPLACE_EXISTING);
+        if (err_buf && err_cap) snprintf(err_buf, err_cap, "Failed to launch updated executable");
+        return false;
+    }
+
+    CloseHandle(pi.hProcess);
+    CloseHandle(pi.hThread);
+    return true;
+}
+
+void win_show_error_box(const char *title_utf8, const char *msg_utf8) {
+    wchar_t wtitle[256];
+    wchar_t wmsg[1024];
+    utf8_to_wide_buf(title_utf8 ? title_utf8 : "DownloadThat", wtitle, (int)(sizeof(wtitle) / sizeof(wtitle[0])));
+    utf8_to_wide_buf(msg_utf8 ? msg_utf8 : "Operation failed.", wmsg, (int)(sizeof(wmsg) / sizeof(wmsg[0])));
+    MessageBoxW(NULL, wmsg, wtitle, MB_OK | MB_ICONERROR);
+}

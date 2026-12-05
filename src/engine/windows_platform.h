@@ -14,6 +14,8 @@ bool dt_utf8_to_wide_buf(const char *utf8, wchar_t *out, size_t out_cap);
 bool dt_wide_to_utf8_buf(const wchar_t *wide, char *out, size_t out_cap);
 
 bool dt_win32_get_exe_dir(char *out_utf8, size_t out_cap);
+bool dt_win32_get_exe_path(char *out_utf8, size_t out_cap);
+bool dt_win32_dir_writable(const char *dir_utf8);
 bool win_mkdirs(const char *dir_utf8);
 bool dt_win32_file_exists(const char *path_utf8);
 bool dt_win32_dir_exists(const char *path_utf8);
@@ -33,6 +35,7 @@ bool win_disk_free(const char *path_utf8,
 bool win_find_media_file(const char *path_utf8, char *out_utf8, size_t out_cap);
 bool win_open_file(const char *path_utf8);
 bool win_show_in_explorer(const char *path_utf8);
+bool win_open_url(const char *url_utf8);
 
 uint32_t dt_win32_get_clipboard_sequence(void);
 char    *dt_win32_read_clipboard_text(void);
@@ -113,6 +116,23 @@ bool dt_http_download_file(const char *url_utf8,
                            DtHttpAbortCtrl *abort_ctrl,
                            char *err_buf,
                            size_t err_cap);
+
+bool dt_http_get_text(const char *url_utf8,
+                      const char *proxy_url,
+                      const char *proxy_user,
+                      const char *proxy_pass,
+                      size_t max_bytes,
+                      volatile LONG *cancel_flag,
+                      DtHttpAbortCtrl *abort_ctrl,
+                      char **out_body,
+                      size_t *out_len,
+                      char *err_buf,
+                      size_t err_cap);
+
+bool dt_sha256_file(const char *path_utf8,
+                    char out_hex[65],
+                    char *err_buf,
+                    size_t err_cap);
 
 bool dt_proxy_test_sync(const char *proxy_url,
                         const char *proxy_user,

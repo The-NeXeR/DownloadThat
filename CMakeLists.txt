@@ -80,6 +80,7 @@ add_library(dt_engine STATIC
     src/engine/ytdlp_runner.c
     src/engine/speed_monitor.c
     src/engine/post_actions.c
+    src/engine/app_updater.c
     src/engine/engine.c
 )
 target_include_directories(dt_engine
@@ -99,6 +100,7 @@ target_link_libraries(dt_engine
         ole32
         advapi32
         powrprof
+        bcrypt
 )
 if(MSVC)
     target_compile_options(dt_engine PRIVATE /W4 /WX- /utf-8)
@@ -133,6 +135,7 @@ add_executable(DownloadThat
     src/ui/ui_queue.c
     src/ui/ui_rules.c
     src/ui/ui_settings.c
+    src/ui/ui_updates.c
     src/ui/win32_chrome.c
     assets/app.rc
     app.manifest

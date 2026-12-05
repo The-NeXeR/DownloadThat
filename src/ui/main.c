@@ -302,6 +302,53 @@ static void draw_bottom_bar(DtEngine *engine, const DtSnapshot *snap) {
             }));
         }
 
+        if (snap->update.state == DT_UPDATE_AVAILABLE || snap->update.state == DT_UPDATE_DOWNLOADING) {
+            bool is_dl = (snap->update.state == DT_UPDATE_DOWNLOADING);
+            Clay_ElementId ubtn_id = CLAY_ID("UpdateStatusBtn");
+            bool upd_hov = Clay_PointerOver(ubtn_id);
+            CLAY({
+                .id = ubtn_id,
+                .layout = {
+                    .layoutDirection = CLAY_LEFT_TO_RIGHT,
+                    .sizing = { CLAY_SIZING_FIT(0), CLAY_SIZING_FIXED(28) },
+                    .padding = { 10, 10, 0, 0 },
+                    .childAlignment = { .y = CLAY_ALIGN_Y_CENTER },
+                    .childGap = 6
+                },
+                .backgroundColor = upd_hov
+                                       ? COLORS.surface_elevated
+                                       : (is_dl ? COLORS.surface : (Clay_Color){ 216, 48, 34, 34 }),
+                .cornerRadius = CLAY_CORNER_RADIUS(3),
+                .border = { .color = is_dl ? COLORS.info : COLORS.accent, .width = CLAY_BORDER_OUTSIDE(1) }
+            }) {
+                if (Clay_Hovered()) {
+                    app.hand_cursor = true;
+                    if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) {
+                        if (is_dl) {
+                            dt_cancel_update(engine);
+                        } else {
+                            trigger_app_update_action(engine, snap);
+                        }
+                    }
+                }
+                DtCustomDraw *udot = push_custom_draw(DT_CUSTOM_DOT);
+                if (udot) udot->color = is_dl ? COLORS.info : COLORS.accent;
+                CLAY({ .layout = { .sizing = { CLAY_SIZING_FIXED(7), CLAY_SIZING_FIXED(7) } },
+                       .custom = { .customData = udot } }) {}
+
+                Clay_String upd_lbl = is_dl
+                                          ? scratch_fmt(&scratch, "Updating v%s (%d%%)",
+                                                        snap->update.latest_version,
+                                                        (int)(snap->update.progress_01 * 100.0f))
+                                          : scratch_fmt(&scratch, "New update v%s available",
+                                                        snap->update.latest_version);
+                CLAY_TEXT(upd_lbl, CLAY_TEXT_CONFIG({
+                    .fontId = FONT_XS, .fontSize = FONT_SIZES[FONT_XS],
+                    .textColor = is_dl ? COLORS.info : COLORS.text_primary
+                }));
+            }
+        }
+
         const char *msg = NULL;
         if (snap->last_post_action_msg[0]) {
             msg = snap->last_post_action_msg;
@@ -408,13 +455,21 @@ static void draw_bottom_bar(DtEngine *engine, const DtSnapshot *snap) {
 int main(int argc, char **argv) {
     const char *screenshot_path = NULL;
     bool start_in_tray = false;
+    bool just_updated = false;
+    uint32_t cleanup_pid = 0;
     for (int i = 1; i < argc; ++i) {
         if (strcmp(argv[i], "--screenshot") == 0 && i + 1 < argc) {
             screenshot_path = argv[++i];
         } else if (strcmp(argv[i], "--tray") == 0) {
             start_in_tray = true;
+        } else if (strcmp(argv[i], "--updated") == 0) {
+            just_updated = true;
+        } else if (strcmp(argv[i], "--cleanup-pid") == 0 && i + 1 < argc) {
+            cleanup_pid = (uint32_t)strtoul(argv[++i], NULL, 10);
         }
     }
+
+    win_cleanup_old_exe(cleanup_pid);
 
     bool own_instance_lock = false;
     if (!screenshot_path) {
@@ -426,11 +481,17 @@ int main(int argc, char **argv) {
 
     DtEngineConfig cfg = { 0 };
     cfg.auto_bootstrap_tools = true;
+    cfg.auto_check_updates = true;
     DtEngine *engine = dt_init(&cfg);
     if (!engine) {
         fprintf(stderr, "Failed to initialize DownloadThat engine.\n");
         if (own_instance_lock) win_release_single_instance();
         return 1;
+    }
+    if (!screenshot_path && dt_get_whats_new(engine, just_updated, &app.whats_new_note)) {
+        app.whats_new_open = true;
+    } else if (just_updated && dt_get_whats_new(engine, true, &app.whats_new_note)) {
+        app.whats_new_open = true;
     }
 
     Clay_Raylib_Initialize(1280, 720, "DownloadThat",
@@ -507,6 +568,22 @@ int main(int argc, char **argv) {
             app.quit_prompt_open = true;
         }
 
+        if (snap->update.state == DT_UPDATE_READY_TO_INSTALL &&
+            snap->update.staged_path[0] &&
+            !app.pending_update_exe[0]) {
+            snprintf(app.pending_update_exe, sizeof(app.pending_update_exe),
+                     "%s", snap->update.staged_path);
+            tray_allow_quit();
+            app.should_quit = true;
+        }
+        if (snap->update.state == DT_UPDATE_ERROR &&
+            app.last_update_state != DT_UPDATE_ERROR &&
+            snap->update.user_initiated &&
+            snap->update.error[0]) {
+            flash_status("Update error: %s", snap->update.error);
+        }
+        app.last_update_state = snap->update.state;
+
         if (tray_is_hidden() && !app.should_quit) {
             PollInputEvents();
             tray_sleep_until_msg(100);
@@ -550,7 +627,10 @@ int main(int argc, char **argv) {
         }
 
         if (IsKeyPressed(KEY_ESCAPE)) {
-            if (app.quit_prompt_open) app.quit_prompt_open = false;
+            if (app.update_confirm_open) app.update_confirm_open = false;
+            else if (app.quit_prompt_open) app.quit_prompt_open = false;
+            else if (app.whats_new_open) app.whats_new_open = false;
+            else if (app.patch_notes_open) app.patch_notes_open = false;
             else if (app.menu_job_id) app.menu_job_id = 0;
             else if (app.tools_open) app.tools_open = false;
             else if (app.open_dropdown_id) app.open_dropdown_id = 0;
@@ -563,7 +643,8 @@ int main(int argc, char **argv) {
         }
 
         bool any_modal = (app.add_popup_open || app.log_job_id != 0 ||
-                          app.fmt_job_id != 0 || app.history_open || app.quit_prompt_open);
+                          app.fmt_job_id != 0 || app.history_open || app.quit_prompt_open ||
+                          app.whats_new_open || app.patch_notes_open || app.update_confirm_open);
         bool modal_or_input = (any_modal || app.focused_input_id != 0);
         bool ctrl = IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL);
 
@@ -726,6 +807,9 @@ int main(int argc, char **argv) {
             draw_format_popup(engine, snap);
             draw_history_popup(engine);
             draw_quit_confirm(snap);
+            draw_patch_notes_popup(engine, snap);
+            draw_whats_new_popup(engine);
+            draw_update_confirm_popup(engine, snap);
         }
         Clay_RenderCommandArray cmds = Clay_EndLayout();
 
@@ -755,6 +839,7 @@ int main(int argc, char **argv) {
     }
 
     tray_cleanup();
+    dt_free_releases(app.releases);
     dt_free_history(app.archive_entries);
     unload_ui_fonts(ui_fonts, fonts_loaded);
     close_raylib_window();
@@ -762,5 +847,11 @@ int main(int argc, char **argv) {
     free(clay_mem);
     dt_shutdown(engine);
     if (own_instance_lock) win_release_single_instance();
+    if (app.pending_update_exe[0]) {
+        char upd_err[DT_MAX_ERR] = { 0 };
+        if (!win_apply_update_and_relaunch(app.pending_update_exe, upd_err, sizeof(upd_err))) {
+            win_show_error_box("DownloadThat Update Failed", upd_err);
+        }
+    }
     return 0;
 }

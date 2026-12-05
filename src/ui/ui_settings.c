@@ -169,6 +169,10 @@ void draw_settings_page(DtEngine *engine, const DtSnapshot *snap) {
             ui_switch(CLAY_ID("TogMinTray"), CLAY_STRING("Keep running in Windows system tray on close/minimize"), &ds->minimize_to_tray);
         }
         CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER }, .childGap = 14 } }) {
+            draw_field_label(CLAY_STRING("Auto-Check Updates"));
+            ui_switch(CLAY_ID("TogAutoUpdate"), CLAY_STRING("Automatically check GitHub Releases on startup"), &ds->auto_check_updates);
+        }
+        CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER }, .childGap = 14 } }) {
             draw_field_label(CLAY_STRING("Start with Windows"));
             if (ui_switch(CLAY_ID("TogAutoStart"), CLAY_STRING("Run automatically on Windows startup"), &app.auto_start_enabled)) {
                 if (win_set_auto_start(app.auto_start_enabled)) {
@@ -222,6 +226,82 @@ void draw_settings_page(DtEngine *engine, const DtSnapshot *snap) {
                 } else {
                     if (ui_button(CLAY_ID("SetUpdateYtdlpBtn"), CLAY_STRING("Update yt-dlp"), BTN_SECONDARY, false)) {
                         dt_update_ytdlp(engine);
+                    }
+                }
+            }
+        }
+
+        CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIXED(1) } }, .backgroundColor = COLORS.separator }) {}
+
+        CLAY({ .layout = { .layoutDirection = CLAY_TOP_TO_BOTTOM, .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childGap = 8 } }) {
+            CLAY_TEXT(CLAY_STRING("Application Updates"),
+                      CLAY_TEXT_CONFIG({ .fontId = FONT_LG, .fontSize = FONT_SIZES[FONT_LG], .textColor = COLORS.text_primary }));
+
+            Clay_Color upd_col = COLORS.text_secondary;
+            Clay_String upd_msg;
+            switch (snap->update.state) {
+                case DT_UPDATE_CHECKING:
+                    upd_col = COLORS.info;
+                    upd_msg = scratch_fmt(&scratch, "DownloadThat v%s  \xC2\xB7  Checking GitHub for updates...", DT_APP_VERSION);
+                    break;
+                case DT_UPDATE_UP_TO_DATE:
+                    upd_col = COLORS.info;
+                    upd_msg = scratch_fmt(&scratch, "DownloadThat v%s  \xC2\xB7  You are on the latest version", DT_APP_VERSION);
+                    break;
+                case DT_UPDATE_AVAILABLE:
+                    upd_col = COLORS.accent;
+                    upd_msg = scratch_fmt(&scratch, "DownloadThat v%s  \xC2\xB7  v%s available (%s)",
+                                          DT_APP_VERSION, snap->update.latest_version,
+                                          snap->update.published_at[0] ? snap->update.published_at : "new release");
+                    break;
+                case DT_UPDATE_DOWNLOADING:
+                    upd_col = COLORS.info;
+                    upd_msg = scratch_fmt(&scratch, "Downloading v%s  \xC2\xB7  %d%%",
+                                          snap->update.latest_version, (int)(snap->update.progress_01 * 100.0f));
+                    break;
+                case DT_UPDATE_READY_TO_INSTALL:
+                    upd_col = COLORS.info;
+                    upd_msg = scratch_fmt(&scratch, "Update v%s ready — restarting...", snap->update.latest_version);
+                    break;
+                case DT_UPDATE_ERROR:
+                    upd_col = COLORS.error;
+                    upd_msg = scratch_fmt(&scratch, "DownloadThat v%s  \xC2\xB7  %s",
+                                          DT_APP_VERSION, snap->update.error[0] ? snap->update.error : "Update check failed");
+                    break;
+                default:
+                    upd_msg = scratch_fmt(&scratch, "DownloadThat v%s  \xC2\xB7  Ready", DT_APP_VERSION);
+                    break;
+            }
+            CLAY_TEXT(upd_msg, CLAY_TEXT_CONFIG({
+                .fontId = FONT_SM, .fontSize = FONT_SIZES[FONT_SM], .textColor = upd_col
+            }));
+
+            CLAY({ .layout = { .sizing = { CLAY_SIZING_FIT(0), CLAY_SIZING_FIT(0) }, .childGap = 8 } }) {
+                if (snap->update.state == DT_UPDATE_AVAILABLE) {
+                    if (ui_button(CLAY_ID("SetInstallUpdateBtn"),
+                                  scratch_fmt(&scratch, "Update to v%s", snap->update.latest_version),
+                                  BTN_PRIMARY, false)) {
+                        trigger_app_update_action(engine, snap);
+                    }
+                } else if (snap->update.state == DT_UPDATE_DOWNLOADING) {
+                    if (ui_button(CLAY_ID("SetCancelUpdateBtn"), CLAY_STRING("Cancel Update"), BTN_SECONDARY, false)) {
+                        dt_cancel_update(engine);
+                    }
+                } else {
+                    if (ui_button(CLAY_ID("SetCheckUpdateBtn"), CLAY_STRING("Check for Updates"), BTN_SECONDARY,
+                                  snap->update.state == DT_UPDATE_CHECKING)) {
+                        dt_check_update(engine);
+                    }
+                }
+
+                if (ui_button(CLAY_ID("SetPatchNotesBtn"), CLAY_STRING("Patch Notes"), BTN_SECONDARY, false)) {
+                    app.patch_notes_open = true;
+                    dt_fetch_releases(engine);
+                }
+
+                if (snap->update.read_only_dir && snap->update.release_url[0]) {
+                    if (ui_button(CLAY_ID("SetOpenReleaseBtn"), CLAY_STRING("Open Release Page"), BTN_GHOST, false)) {
+                        dt_open_url(snap->update.release_url);
                     }
                 }
             }
