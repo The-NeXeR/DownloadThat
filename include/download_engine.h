@@ -9,7 +9,7 @@
 extern "C" {
 #endif
 
-#define DT_APP_VERSION       "1.2.0"
+#define DT_APP_VERSION       "1.2.1"
 #define DT_GITHUB_REPO       "The-NeXeR/DownloadThat"
 #define DT_SPEED_HISTORY_LEN 120
 #define DT_MAX_URL           2048
@@ -22,6 +22,7 @@ extern "C" {
 #define DT_MAX_PROXY_USER    128
 #define DT_MAX_PROXY_PASS    128
 #define DT_MAX_COOKIE_VAL    512
+#define DT_MAX_SUB_LANGS     64
 #define DT_MAX_RELEASE_NAME  128
 #define DT_MAX_RELEASE_DATE  32
 #define DT_MAX_RELEASE_BODY  8192
@@ -164,6 +165,10 @@ typedef struct DtSettings {
     uint32_t            schedule_limit_kbps;
     bool                minimize_to_tray;
     bool                auto_check_updates;
+    bool                embed_metadata;
+    bool                download_subs;
+    char                sub_langs[DT_MAX_SUB_LANGS];
+    bool                sponsorblock_remove;
 } DtSettings;
 
 typedef struct DtSiteRule {

@@ -429,8 +429,8 @@ void dt_fill_builtin_whats_new(DtReleaseNote *out_note) {
              "https://github.com/%s/releases/tag/v%s", DT_GITHUB_REPO, DT_APP_VERSION);
     snprintf(out_note->body, sizeof(out_note->body),
              "### What's New\n"
-             "- Built-in Auto-Updater: checks GitHub Releases automatically and shows an update pill at the bottom-left when a new version is available.\n"
-             "- One-Click In-Place Update: downloads, verifies PE integrity and SHA-256 checksum, replaces the executable cleanly without leaving duplicate EXEs, and relaunches automatically.\n"
-             "- Post-Update What's New Window: highlights new features and fixes immediately after updating.\n"
-             "- Patch Notes & Release History: browse all previous releases and changelogs directly from Settings.");
+             "- Native Folder Picker: added a Browse... button next to Downloads Folder in Settings.\n"
+             "- Embed Art & Tags: optionally embed thumbnail cover art and metadata tags into downloads.\n"
+             "- Subtitles Support: download and embed subtitles with configurable language filters.\n"
+             "- SponsorBlock Integration: remove sponsor segments on YouTube downloads automatically.");
 }

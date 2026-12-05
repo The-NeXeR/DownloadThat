@@ -1,6 +1,7 @@
 #include "ui_theme.h"
 
 #include <stdio.h>
+#include <string.h>
 
 static void draw_field_label(Clay_String label) {
     CLAY({
@@ -59,6 +60,14 @@ void draw_settings_page(DtEngine *engine, const DtSnapshot *snap) {
             draw_field_label(CLAY_STRING("Downloads Folder"));
             ui_textbox(CLAY_ID("DlDirInput"), ds->downloads_dir, sizeof(ds->downloads_dir),
                             &app.dl_dir_len, "C:\\Downloads", false, 38.0f);
+            if (ui_button(CLAY_ID("BrowseDlDirBtn"), CLAY_STRING("Browse..."), BTN_SECONDARY, false)) {
+                char picked[DT_MAX_PATH] = { 0 };
+                if (win_pick_folder(GetWindowHandle(), ds->downloads_dir, picked, sizeof(picked))) {
+                    snprintf(ds->downloads_dir, sizeof(ds->downloads_dir), "%s", picked);
+                    app.dl_dir_len = (int)strlen(ds->downloads_dir);
+                    app.focused_input_id = 0;
+                }
+            }
         }
 
         CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER }, .childGap = 14 } }) {
@@ -159,6 +168,25 @@ void draw_settings_page(DtEngine *engine, const DtSnapshot *snap) {
         CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER }, .childGap = 14 } }) {
             draw_field_label(CLAY_STRING("Playlist Subfolders"));
             ui_switch(CLAY_ID("TogPlSub"), CLAY_STRING("Organize expanded playlists into subfolders"), &ds->playlist_subfolders);
+        }
+        CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER }, .childGap = 14 } }) {
+            draw_field_label(CLAY_STRING("Embed Art & Tags"));
+            ui_switch(CLAY_ID("TogEmbedMeta"), CLAY_STRING("Embed thumbnail cover art and metadata tags"), &ds->embed_metadata);
+        }
+        CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER }, .childGap = 14 } }) {
+            draw_field_label(CLAY_STRING("Subtitles"));
+            ui_switch(CLAY_ID("TogSubtitles"), CLAY_STRING("Download and embed subtitles"), &ds->download_subs);
+        }
+        if (ds->download_subs) {
+            CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER }, .childGap = 14 } }) {
+                draw_field_label(CLAY_STRING("Subtitle Languages"));
+                ui_textbox(CLAY_ID("SetSubLangs"), ds->sub_langs, sizeof(ds->sub_langs),
+                           &app.sub_langs_len, "en,fr,de or all", false, 36.0f);
+            }
+        }
+        CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER }, .childGap = 14 } }) {
+            draw_field_label(CLAY_STRING("SponsorBlock"));
+            ui_switch(CLAY_ID("TogSponsorBlock"), CLAY_STRING("Remove sponsor segments on YouTube"), &ds->sponsorblock_remove);
         }
         CLAY({ .layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_FIT(0) }, .childAlignment = { .y = CLAY_ALIGN_Y_CENTER }, .childGap = 14 } }) {
             draw_field_label(CLAY_STRING("Clipboard Watcher"));

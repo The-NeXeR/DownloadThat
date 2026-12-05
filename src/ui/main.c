@@ -32,6 +32,7 @@ static void pull_settings_draft(const DtSnapshot *snap) {
     app.proxy_user_len    = (int)strlen(app.cfg_draft.proxy_user);
     app.proxy_pass_len    = (int)strlen(app.cfg_draft.proxy_pass);
     app.cookie_val_len    = (int)strlen(app.cfg_draft.cookie_value);
+    app.sub_langs_len     = (int)strlen(app.cfg_draft.sub_langs);
     app.auto_start_enabled = win_get_auto_start();
     app.cfg_loaded = true;
 }

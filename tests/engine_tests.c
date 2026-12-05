@@ -279,6 +279,32 @@ static int test_ytdlp_parsers_args_and_errors(void) {
     DT_ASSERT(saw_rate);
     DT_ASSERT(saw_escaped_out);
     free_arg_vec(&args);
+
+    gs.embed_metadata = true;
+    gs.download_subs = true;
+    snprintf(gs.sub_langs, sizeof(gs.sub_langs), "en,de");
+    gs.sponsorblock_remove = true;
+    merge_job_opts(&gs, &rule, DT_PRESET_INHERIT, &eff);
+    DtArgVec media_args = {0};
+    DT_ASSERT(ytdlp_make_dl_args("C:\\bin", "C:\\DL", "YouTube", NULL,
+                                 "https://www.youtube.com/watch?v=1",
+                                 DT_PLAYLIST_SINGLE, &eff, &media_args));
+    bool saw_embed_meta = false, saw_embed_thumb = false, saw_write_subs = false, saw_sub_langs = false, saw_sponsor = false;
+    for (int i = 0; i < media_args.argc; ++i) {
+        if (strcmp(media_args.argv[i], "--embed-metadata") == 0) saw_embed_meta = true;
+        if (strcmp(media_args.argv[i], "--embed-thumbnail") == 0) saw_embed_thumb = true;
+        if (strcmp(media_args.argv[i], "--write-subs") == 0) saw_write_subs = true;
+        if (i + 1 < media_args.argc && strcmp(media_args.argv[i], "--sub-langs") == 0 &&
+            strcmp(media_args.argv[i + 1], "en,de") == 0) saw_sub_langs = true;
+        if (i + 1 < media_args.argc && strcmp(media_args.argv[i], "--sponsorblock-remove") == 0 &&
+            strcmp(media_args.argv[i + 1], "sponsor") == 0) saw_sponsor = true;
+    }
+    DT_ASSERT(saw_embed_meta);
+    DT_ASSERT(saw_embed_thumb);
+    DT_ASSERT(saw_write_subs);
+    DT_ASSERT(saw_sub_langs);
+    DT_ASSERT(saw_sponsor);
+    free_arg_vec(&media_args);
     return 0;
 }
 
@@ -363,6 +389,22 @@ static int test_sqlite_migration_and_crash_recovery(void) {
     DT_ASSERT(dt_db_load_settings(db, &s, "C:\\DL"));
     DT_ASSERT(s.bandwidth_limit_kbps == 0);
     DT_ASSERT(s.playlist_subfolders == true);
+    DT_ASSERT(s.embed_metadata == false);
+    DT_ASSERT(s.download_subs == false);
+    DT_ASSERT_STR_EQ(s.sub_langs, "en");
+    DT_ASSERT(s.sponsorblock_remove == false);
+
+    s.embed_metadata = true;
+    s.download_subs = true;
+    snprintf(s.sub_langs, sizeof(s.sub_langs), "en,ja");
+    s.sponsorblock_remove = true;
+    DT_ASSERT(dt_db_save_settings(db, &s));
+    DtSettings s2;
+    DT_ASSERT(dt_db_load_settings(db, &s2, "C:\\DL"));
+    DT_ASSERT(s2.embed_metadata == true);
+    DT_ASSERT(s2.download_subs == true);
+    DT_ASSERT_STR_EQ(s2.sub_langs, "en,ja");
+    DT_ASSERT(s2.sponsorblock_remove == true);
 
     DtJobRecord *jobs = NULL;
     size_t jcount = 0;

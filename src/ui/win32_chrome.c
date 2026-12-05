@@ -1,7 +1,10 @@
 #define WIN32_LEAN_AND_MEAN
+#define COBJMACROS
 #include <windows.h>
 #include <shellapi.h>
 #include <commdlg.h>
+#include <objbase.h>
+#include <shobjidl.h>
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -492,4 +495,62 @@ void win_show_error_box(const char *title_utf8, const char *msg_utf8) {
     utf8_to_wide_buf(title_utf8 ? title_utf8 : "DownloadThat", wtitle, (int)(sizeof(wtitle) / sizeof(wtitle[0])));
     utf8_to_wide_buf(msg_utf8 ? msg_utf8 : "Operation failed.", wmsg, (int)(sizeof(wmsg) / sizeof(wmsg[0])));
     MessageBoxW(NULL, wmsg, wtitle, MB_OK | MB_ICONERROR);
+}
+
+bool win_pick_folder(void *hwnd_ptr,
+                     const char *initial_dir_utf8,
+                     char *out_path_utf8,
+                     size_t out_cap) {
+    if (!out_path_utf8 || out_cap == 0) return false;
+    out_path_utf8[0] = '\0';
+
+    HRESULT hr_com = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+    if (FAILED(hr_com) && hr_com != RPC_E_CHANGED_MODE) {
+        return false;
+    }
+    bool did_com = (hr_com == S_OK || hr_com == S_FALSE);
+
+    IFileOpenDialog *dlg = NULL;
+    HRESULT hr = CoCreateInstance(&CLSID_FileOpenDialog, NULL, CLSCTX_INPROC_SERVER,
+                                  &IID_IFileOpenDialog, (void **)&dlg);
+    bool ok = false;
+    if (SUCCEEDED(hr) && dlg) {
+        DWORD opts = 0;
+        if (SUCCEEDED(IFileOpenDialog_GetOptions(dlg, &opts))) {
+            IFileOpenDialog_SetOptions(dlg, opts | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST);
+        }
+        IFileOpenDialog_SetTitle(dlg, L"Select Downloads Folder");
+
+        if (initial_dir_utf8 && initial_dir_utf8[0]) {
+            wchar_t winit[MAX_PATH * 2];
+            utf8_to_wide_buf(initial_dir_utf8, winit, (int)(sizeof(winit) / sizeof(winit[0])));
+            if (winit[0]) {
+                IShellItem *init_item = NULL;
+                if (SUCCEEDED(SHCreateItemFromParsingName(winit, NULL, &IID_IShellItem, (void **)&init_item)) &&
+                    init_item) {
+                    IFileOpenDialog_SetFolder(dlg, init_item);
+                    IShellItem_Release(init_item);
+                }
+            }
+        }
+
+        if (SUCCEEDED(IFileOpenDialog_Show(dlg, (HWND)hwnd_ptr))) {
+            IShellItem *item = NULL;
+            if (SUCCEEDED(IFileOpenDialog_GetResult(dlg, &item)) && item) {
+                PWSTR wpath = NULL;
+                if (SUCCEEDED(IShellItem_GetDisplayName(item, SIGDN_FILESYSPATH, &wpath)) && wpath) {
+                    int n = WideCharToMultiByte(CP_UTF8, 0, wpath, -1, out_path_utf8, (int)out_cap, NULL, NULL);
+                    ok = (n > 0);
+                    CoTaskMemFree(wpath);
+                }
+                IShellItem_Release(item);
+            }
+        }
+        IFileOpenDialog_Release(dlg);
+    }
+
+    if (did_com) {
+        CoUninitialize();
+    }
+    return ok;
 }

@@ -92,7 +92,11 @@ static bool db_migrate(sqlite3 *conn, char *err_buf, size_t err_cap) {
         "  schedule_end_hour INTEGER NOT NULL DEFAULT 18,"
         "  schedule_limit_kbps INTEGER NOT NULL DEFAULT 2000,"
         "  minimize_to_tray INTEGER NOT NULL DEFAULT 1,"
-        "  auto_check_updates INTEGER NOT NULL DEFAULT 1"
+        "  auto_check_updates INTEGER NOT NULL DEFAULT 1,"
+        "  embed_metadata INTEGER NOT NULL DEFAULT 0,"
+        "  download_subs INTEGER NOT NULL DEFAULT 0,"
+        "  sub_langs TEXT NOT NULL DEFAULT 'en',"
+        "  sponsorblock_remove INTEGER NOT NULL DEFAULT 0"
         ");"
 
         "CREATE TABLE IF NOT EXISTS site_rules ("
@@ -183,13 +187,17 @@ static bool db_migrate(sqlite3 *conn, char *err_buf, size_t err_cap) {
         !add_column_if_missing(conn, "settings", "schedule_limit_kbps", "INTEGER NOT NULL DEFAULT 2000", err_buf, err_cap) ||
         !add_column_if_missing(conn, "settings", "minimize_to_tray", "INTEGER NOT NULL DEFAULT 1", err_buf, err_cap) ||
         !add_column_if_missing(conn, "settings", "auto_check_updates", "INTEGER NOT NULL DEFAULT 1", err_buf, err_cap) ||
+        !add_column_if_missing(conn, "settings", "embed_metadata", "INTEGER NOT NULL DEFAULT 0", err_buf, err_cap) ||
+        !add_column_if_missing(conn, "settings", "download_subs", "INTEGER NOT NULL DEFAULT 0", err_buf, err_cap) ||
+        !add_column_if_missing(conn, "settings", "sub_langs", "TEXT NOT NULL DEFAULT 'en'", err_buf, err_cap) ||
+        !add_column_if_missing(conn, "settings", "sponsorblock_remove", "INTEGER NOT NULL DEFAULT 0", err_buf, err_cap) ||
         !add_column_if_missing(conn, "jobs", "playlist_title", "TEXT NOT NULL DEFAULT ''", err_buf, err_cap) ||
         !add_column_if_missing(conn, "jobs", "priority", "INTEGER NOT NULL DEFAULT 0", err_buf, err_cap) ||
         !add_column_if_missing(conn, "jobs", "format_id", "TEXT NOT NULL DEFAULT ''", err_buf, err_cap)) {
         return false;
     }
 
-    return db_run_sql(conn, "INSERT OR REPLACE INTO schema_meta(key, value) VALUES('version', '4');",
+    return db_run_sql(conn, "INSERT OR REPLACE INTO schema_meta(key, value) VALUES('version', '5');",
                       err_buf, err_cap);
 }
 
@@ -287,6 +295,10 @@ void settings_defaults(DtSettings *s, const char *default_downloads_dir) {
     s->schedule_limit_kbps = 2000;
     s->minimize_to_tray = true;
     s->auto_check_updates = true;
+    s->embed_metadata = false;
+    s->download_subs = false;
+    snprintf(s->sub_langs, sizeof(s->sub_langs), "en");
+    s->sponsorblock_remove = false;
 }
 
 bool dt_db_load_settings(DtDb *db, DtSettings *s, const char *default_downloads_dir) {
@@ -300,7 +312,7 @@ bool dt_db_load_settings(DtDb *db, DtSettings *s, const char *default_downloads_
         "cookie_mode, cookie_value, clipboard_watcher_enabled, playlist_subfolders, "
         "post_batch_action, quick_limit_kbps, quick_limit_active, schedule_enabled, "
         "schedule_start_hour, schedule_end_hour, schedule_limit_kbps, minimize_to_tray, "
-        "auto_check_updates "
+        "auto_check_updates, embed_metadata, download_subs, sub_langs, sponsorblock_remove "
         "FROM settings WHERE id = 1;";
 
     sqlite3_stmt *st = NULL;
@@ -334,6 +346,11 @@ bool dt_db_load_settings(DtDb *db, DtSettings *s, const char *default_downloads_
         s->schedule_limit_kbps = (uint32_t)sqlite3_column_int(st, 22);
         s->minimize_to_tray = (sqlite3_column_int(st, 23) != 0);
         s->auto_check_updates = (sqlite3_column_int(st, 24) != 0);
+        s->embed_metadata = (sqlite3_column_int(st, 25) != 0);
+        s->download_subs = (sqlite3_column_int(st, 26) != 0);
+        col_str(st, 27, s->sub_langs, sizeof(s->sub_langs));
+        if (!s->sub_langs[0]) snprintf(s->sub_langs, sizeof(s->sub_langs), "en");
+        s->sponsorblock_remove = (sqlite3_column_int(st, 28) != 0);
     }
     sqlite3_finalize(st);
 
@@ -353,8 +370,8 @@ bool dt_db_save_settings(DtDb *db, const DtSettings *s) {
         "  cookie_mode, cookie_value, clipboard_watcher_enabled, playlist_subfolders,"
         "  post_batch_action, quick_limit_kbps, quick_limit_active, schedule_enabled,"
         "  schedule_start_hour, schedule_end_hour, schedule_limit_kbps, minimize_to_tray,"
-        "  auto_check_updates"
-        ") VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+        "  auto_check_updates, embed_metadata, download_subs, sub_langs, sponsorblock_remove"
+        ") VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
         "ON CONFLICT(id) DO UPDATE SET "
         "  downloads_dir=excluded.downloads_dir,"
         "  max_concurrent_global=excluded.max_concurrent_global,"
@@ -380,7 +397,11 @@ bool dt_db_save_settings(DtDb *db, const DtSettings *s) {
         "  schedule_end_hour=excluded.schedule_end_hour,"
         "  schedule_limit_kbps=excluded.schedule_limit_kbps,"
         "  minimize_to_tray=excluded.minimize_to_tray,"
-        "  auto_check_updates=excluded.auto_check_updates;";
+        "  auto_check_updates=excluded.auto_check_updates,"
+        "  embed_metadata=excluded.embed_metadata,"
+        "  download_subs=excluded.download_subs,"
+        "  sub_langs=excluded.sub_langs,"
+        "  sponsorblock_remove=excluded.sponsorblock_remove;";
 
     sqlite3_stmt *st = NULL;
     if (sqlite3_prepare_v2(db->conn, sql, -1, &st, NULL) != SQLITE_OK) return false;
@@ -410,6 +431,10 @@ bool dt_db_save_settings(DtDb *db, const DtSettings *s) {
     sqlite3_bind_int(st, 23, (int)s->schedule_limit_kbps);
     sqlite3_bind_int(st, 24, s->minimize_to_tray ? 1 : 0);
     sqlite3_bind_int(st, 25, s->auto_check_updates ? 1 : 0);
+    sqlite3_bind_int(st, 26, s->embed_metadata ? 1 : 0);
+    sqlite3_bind_int(st, 27, s->download_subs ? 1 : 0);
+    sqlite3_bind_text(st, 28, s->sub_langs[0] ? s->sub_langs : "en", -1, SQLITE_TRANSIENT);
+    sqlite3_bind_int(st, 29, s->sponsorblock_remove ? 1 : 0);
 
     int rc = sqlite3_step(st);
     sqlite3_finalize(st);

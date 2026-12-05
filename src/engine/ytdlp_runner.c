@@ -83,6 +83,12 @@ void merge_job_opts(const DtSettings *settings,
         out_opts->cookie_mode = settings->cookie_mode;
         snprintf(out_opts->cookie_value, sizeof(out_opts->cookie_value), "%s", settings->cookie_value);
     }
+
+    out_opts->embed_metadata = settings->embed_metadata;
+    out_opts->download_subs = settings->download_subs;
+    snprintf(out_opts->sub_langs, sizeof(out_opts->sub_langs), "%s",
+             settings->sub_langs[0] ? settings->sub_langs : "en");
+    out_opts->sponsorblock_remove = settings->sponsorblock_remove;
 }
 
 void free_meta(DtResolvedMeta *meta) {
@@ -552,6 +558,23 @@ bool ytdlp_make_dl_args(const char *bin_dir,
                 push_arg(out_args, "bv*+ba/b");
                 break;
         }
+    }
+
+    if (opts && opts->embed_metadata) {
+        push_arg(out_args, "--embed-metadata");
+        push_arg(out_args, "--embed-thumbnail");
+        push_arg(out_args, "--convert-thumbnails");
+        push_arg(out_args, "jpg");
+    }
+    if (opts && opts->download_subs) {
+        push_arg(out_args, "--write-subs");
+        push_arg(out_args, "--sub-langs");
+        push_arg(out_args, opts->sub_langs[0] ? opts->sub_langs : "en");
+        push_arg(out_args, "--embed-subs");
+    }
+    if (opts && opts->sponsorblock_remove) {
+        push_arg(out_args, "--sponsorblock-remove");
+        push_arg(out_args, "sponsor");
     }
 
     push_auth_args(out_args, bin_dir, opts);

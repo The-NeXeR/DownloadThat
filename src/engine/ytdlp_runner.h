@@ -15,6 +15,10 @@ typedef struct DtEffectiveOpts {
     DtCookieMode cookie_mode;
     char         cookie_value[DT_MAX_COOKIE_VAL];
     uint32_t     rate_limit_kbps;
+    bool         embed_metadata;
+    bool         download_subs;
+    char         sub_langs[DT_MAX_SUB_LANGS];
+    bool         sponsorblock_remove;
 } DtEffectiveOpts;
 
 void build_proxy_uri(const char *url,

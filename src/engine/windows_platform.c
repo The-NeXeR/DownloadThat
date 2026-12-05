@@ -1521,7 +1521,7 @@ bool dt_http_get_text(const char *url_utf8,
     }
 
     HINTERNET hSession = WinHttpOpen(
-        L"DownloadThat/1.2.0",
+        L"DownloadThat/1.2.1",
         access_type,
         access_type == WINHTTP_ACCESS_TYPE_NAMED_PROXY ? wproxy_str : WINHTTP_NO_PROXY_NAME,
         WINHTTP_NO_PROXY_BYPASS,
