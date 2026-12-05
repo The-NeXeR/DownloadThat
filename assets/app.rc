@@ -1,3 +1,5 @@
-#define IDI_APP_ICON 101
+#define IDI_APP_ICON    101
+#define IDR_NUNITO_FONT 102
 
-IDI_APP_ICON ICON "downloadthat.ico"
+IDI_APP_ICON    ICON   "downloadthat.ico"
+IDR_NUNITO_FONT RCDATA "Nunito-Regular.ttf"

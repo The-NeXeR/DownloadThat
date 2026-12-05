@@ -15,6 +15,7 @@ __declspec(dllexport) int   AmdPowerXpressRequestHighPerformance = 1;
 typedef HRESULT (WINAPI *DwmSetWindowAttributeFn)(HWND, DWORD, LPCVOID, DWORD);
 
 #define DT_IDI_APP_ICON    101
+#define DT_IDR_NUNITO_FONT 102
 #define WM_DT_TRAY         (WM_APP + 42)
 #define ID_TRAY_OPEN       40001
 #define ID_TRAY_PAUSE_ALL  40002
@@ -389,4 +390,19 @@ bool win_set_auto_start(bool enable) {
     }
     RegCloseKey(hk);
     return (st == ERROR_SUCCESS);
+}
+
+const unsigned char *win_get_embedded_font(int *out_size) {
+    if (out_size) *out_size = 0;
+    HMODULE mod = GetModuleHandleW(NULL);
+    HRSRC res = FindResourceW(mod, MAKEINTRESOURCEW(DT_IDR_NUNITO_FONT), (LPCWSTR)RT_RCDATA);
+    if (!res) return NULL;
+    DWORD sz = SizeofResource(mod, res);
+    if (sz == 0) return NULL;
+    HGLOBAL mem = LoadResource(mod, res);
+    if (!mem) return NULL;
+    const void *ptr = LockResource(mem);
+    if (!ptr) return NULL;
+    if (out_size) *out_size = (int)sz;
+    return (const unsigned char *)ptr;
 }

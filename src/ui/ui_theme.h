@@ -214,6 +214,7 @@ extern void tray_cleanup(void);
 extern bool win_pick_save_txt(void *hwnd_ptr, const char *default_name_utf8, char *out_path_utf8, size_t out_cap);
 extern bool win_get_auto_start(void);
 extern bool win_set_auto_start(bool enable);
+extern const unsigned char *win_get_embedded_font(int *out_size);
 
 ScratchBuf  scratch_init(size_t cap);
 void          scratch_clear(ScratchBuf *fs);

@@ -136,20 +136,29 @@ static bool find_nunito_font(char *out, size_t cap) {
 
 void load_ui_fonts(Font fonts[FONT_COUNT], bool *from_file, float dpi_scale) {
     if (dpi_scale < 1.0f) dpi_scale = 1.0f;
-    char font_path[512];
-    if (!find_nunito_font(font_path, sizeof(font_path))) {
-        for (int i = 0; i < FONT_COUNT; ++i) fonts[i] = GetFontDefault();
-        *from_file = false;
-        return;
-    }
 
     int data_size = 0;
-    unsigned char *file_data = LoadFileData(font_path, &data_size);
+    bool own_data = false;
+    char font_path[512] = { 0 };
+    const char *font_src = "embedded resource";
+    const unsigned char *file_data = win_get_embedded_font(&data_size);
+
     if (!file_data || data_size <= 0) {
-        if (file_data) UnloadFileData(file_data);
-        for (int i = 0; i < FONT_COUNT; ++i) fonts[i] = GetFontDefault();
-        *from_file = false;
-        return;
+        if (!find_nunito_font(font_path, sizeof(font_path))) {
+            for (int i = 0; i < FONT_COUNT; ++i) fonts[i] = GetFontDefault();
+            *from_file = false;
+            return;
+        }
+        unsigned char *loaded = LoadFileData(font_path, &data_size);
+        if (!loaded || data_size <= 0) {
+            if (loaded) UnloadFileData(loaded);
+            for (int i = 0; i < FONT_COUNT; ++i) fonts[i] = GetFontDefault();
+            *from_file = false;
+            return;
+        }
+        file_data = loaded;
+        own_data = true;
+        font_src = font_path;
     }
 
     static int codepoints[256];
@@ -179,7 +188,7 @@ void load_ui_fonts(Font fonts[FONT_COUNT], bool *from_file, float dpi_scale) {
         if (!glyphs) {
             for (int j = 0; j < i; ++j) UnloadFont(fonts[j]);
             for (int j = 0; j < FONT_COUNT; ++j) fonts[j] = GetFontDefault();
-            UnloadFileData(file_data);
+            if (own_data) UnloadFileData((unsigned char *)file_data);
             *from_file = false;
             return;
         }
@@ -192,7 +201,7 @@ void load_ui_fonts(Font fonts[FONT_COUNT], bool *from_file, float dpi_scale) {
             UnloadFontData(glyphs, cp_count);
             for (int j = 0; j < i; ++j) UnloadFont(fonts[j]);
             for (int j = 0; j < FONT_COUNT; ++j) fonts[j] = GetFontDefault();
-            UnloadFileData(file_data);
+            if (own_data) UnloadFileData((unsigned char *)file_data);
             *from_file = false;
             return;
         }
@@ -220,17 +229,17 @@ void load_ui_fonts(Font fonts[FONT_COUNT], bool *from_file, float dpi_scale) {
             UnloadFontData(glyphs, cp_count);
             for (int j = 0; j < i; ++j) UnloadFont(fonts[j]);
             for (int j = 0; j < FONT_COUNT; ++j) fonts[j] = GetFontDefault();
-            UnloadFileData(file_data);
+            if (own_data) UnloadFileData((unsigned char *)file_data);
             *from_file = false;
             return;
         }
         SetTextureFilter(fonts[i].texture, integer_dpi ? TEXTURE_FILTER_POINT : TEXTURE_FILTER_BILINEAR);
     }
 
-    UnloadFileData(file_data);
+    if (own_data) UnloadFileData((unsigned char *)file_data);
     *from_file = true;
     printf("INFO: FONT: Loaded 1:1 Nunito-Regular.ttf (%d slots, dpi %.2f, point=%d) from %s\n",
-           FONT_COUNT, (double)dpi_scale, integer_dpi ? 1 : 0, font_path);
+           FONT_COUNT, (double)dpi_scale, integer_dpi ? 1 : 0, font_src);
 }
 
 void unload_ui_fonts(Font fonts[FONT_COUNT], bool from_file) {
