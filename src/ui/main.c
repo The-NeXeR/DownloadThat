@@ -98,7 +98,17 @@ static void draw_sidebar(const DtSnapshot *snap) {
             bool on_settings = (app.page == UI_PAGE_SETTINGS);
             bool gear_hov = Clay_PointerOver(gear_id);
             float target_angle = on_settings ? 90.0f : (gear_hov ? 45.0f : 0.0f);
-            app.gear_angle_deg += (target_angle - app.gear_angle_deg) * (1.0f - expf(-10.0f * GetFrameTime()));
+            float diff_angle = target_angle - app.gear_angle_deg;
+            if (fabsf(diff_angle) < 0.25f) {
+                app.gear_angle_deg = target_angle;
+            } else {
+                app.gear_angle_deg += diff_angle * (1.0f - expf(-10.0f * app.frame_dt));
+                if (fabsf(target_angle - app.gear_angle_deg) < 0.25f) {
+                    app.gear_angle_deg = target_angle;
+                } else {
+                    app.anim_active = true;
+                }
+            }
 
             DtCustomDraw *gear = push_custom_draw(DT_CUSTOM_GEAR_ICON);
             if (gear) {
@@ -496,8 +506,9 @@ int main(int argc, char **argv) {
     }
 
     Clay_Raylib_Initialize(1280, 720, "DownloadThat",
-                           FLAG_VSYNC_HINT | FLAG_WINDOW_RESIZABLE | FLAG_MSAA_4X_HINT |
+                           FLAG_VSYNC_HINT | FLAG_WINDOW_RESIZABLE |
                            FLAG_WINDOW_HIGHDPI | FLAG_WINDOW_HIDDEN);
+    SetTargetFPS(60);
     SetWindowMinSize(760, 480);
     SetExitKey(KEY_NULL);
     win_set_dark_titlebar(GetWindowHandle());
@@ -511,6 +522,7 @@ int main(int argc, char **argv) {
 
     cur_dpi_scale = GetWindowScaleDPI().x;
     if (cur_dpi_scale < 1.0f) cur_dpi_scale = 1.0f;
+    clay_set_dpi_scale(cur_dpi_scale);
     load_ui_fonts(ui_fonts, &fonts_loaded, cur_dpi_scale);
 
     uint64_t clay_mem_size = Clay_MinMemorySize();
@@ -529,6 +541,7 @@ int main(int argc, char **argv) {
     }
 
     int frame_num = 0;
+    app.frame_dt = 0.016f;
     while (!WindowShouldClose() && !app.should_quit) {
         DtSnapshot *snap = dt_snapshot(engine);
         if (!app.cfg_loaded) {
@@ -585,18 +598,127 @@ int main(int argc, char **argv) {
         }
         app.last_update_state = snap->update.state;
 
-        if (tray_is_hidden() && !app.should_quit) {
+        if ((tray_is_hidden() || win_is_minimized()) && !app.should_quit && !screenshot_path) {
+            tray_sleep_until_msg(150);
             PollInputEvents();
-            tray_sleep_until_msg(100);
             dt_snapshot_free(snap);
             continue;
         }
 
+        uint64_t snap_hash = 14695981039346656037ULL;
+        const uint8_t *hb = NULL;
+        uint64_t hv = 0;
+        #define HASH_BYTES(ptr, sz) do { hb = (const uint8_t *)(ptr); for (size_t hi = 0; hi < (sz); ++hi) { snap_hash ^= hb[hi]; snap_hash *= 1099511628211ULL; } } while (0)
+        #define HASH_VAL(v) do { hv = (uint64_t)(v); HASH_BYTES(&hv, sizeof(hv)); } while (0)
+
+        HASH_BYTES(&snap->counts, sizeof(snap->counts));
+        HASH_VAL((uint64_t)(snap->speed.current_bps / 1024.0));
+        HASH_VAL(snap->speed.session_bytes);
+        HASH_VAL(snap->speed.history_count);
+        HASH_VAL(snap->disk.free_bytes / (1024ULL * 1024ULL));
+        HASH_VAL(snap->disk.low_space_paused);
+        HASH_VAL(snap->tools.all_ready);
+        HASH_VAL(snap->tools.ytdlp.state);
+        HASH_VAL((uint32_t)(snap->tools.ytdlp.progress_01 * 100.0f));
+        HASH_BYTES(snap->tools.ytdlp.version, strlen(snap->tools.ytdlp.version));
+        HASH_VAL(snap->tools.ffmpeg.state);
+        HASH_VAL((uint32_t)(snap->tools.ffmpeg.progress_01 * 100.0f));
+        HASH_VAL(snap->tools.deno.state);
+        HASH_VAL((uint32_t)(snap->tools.deno.progress_01 * 100.0f));
+        HASH_VAL(snap->update.state);
+        HASH_VAL((uint32_t)(snap->update.progress_01 * 100.0f));
+        HASH_VAL(snap->update.releases_loading);
+        HASH_VAL(snap->update.releases_rev);
+        HASH_BYTES(snap->update.latest_version, strlen(snap->update.latest_version));
+        HASH_BYTES(snap->update.error, strlen(snap->update.error));
+        HASH_VAL(snap->proxy_test.state);
+        HASH_VAL(snap->proxy_test.latency_ms);
+        HASH_BYTES(snap->proxy_test.message, strlen(snap->proxy_test.message));
+        HASH_VAL(snap->format_probe.job_id);
+        HASH_VAL(snap->format_probe.state);
+        HASH_VAL(snap->format_probe.format_count);
+        HASH_VAL(snap->effective_bandwidth_limit_kbps);
+        HASH_VAL(snap->schedule_limit_active);
+        HASH_VAL(snap->settings.quick_limit_active);
+        HASH_VAL(snap->settings.clipboard_watcher_enabled);
+        HASH_VAL(snap->site_rule_count);
+        HASH_VAL(snap->proxy_pool_count);
+        HASH_BYTES(snap->last_post_action_msg, strlen(snap->last_post_action_msg));
+        for (size_t ji = 0; ji < snap->job_count; ++ji) {
+            const DtJobView *j = &snap->jobs[ji];
+            HASH_VAL(j->id);
+            HASH_VAL(j->state);
+            HASH_VAL((uint32_t)(j->progress_01 * 1000.0f));
+            HASH_VAL(j->downloaded_bytes / 1024ULL);
+            HASH_VAL(j->total_bytes / 1024ULL);
+            HASH_VAL((uint64_t)(j->speed_bps / 1024.0));
+            HASH_VAL(j->eta_seconds);
+            HASH_VAL(j->retry_count);
+            HASH_VAL(j->priority);
+            HASH_VAL(j->error_kind);
+            HASH_BYTES(j->title, strlen(j->title));
+            HASH_BYTES(j->format_id, strlen(j->format_id));
+        }
+
+        double now_t = GetTime();
+        if (app.focused_input_id != 0) {
+            HASH_VAL((uint64_t)(now_t * 2.0));
+        }
+        bool toast_active = (app.toast_msg[0] && now_t < app.toast_until);
+        HASH_VAL(toast_active);
+        #undef HASH_VAL
+        #undef HASH_BYTES
+
         float cur_dpi = GetWindowScaleDPI().x;
         if (cur_dpi < 1.0f) cur_dpi = 1.0f;
-        if (fabsf(cur_dpi - cur_dpi_scale) > 0.05f) {
+        bool dpi_changed = (fabsf(cur_dpi - cur_dpi_scale) > 0.05f);
+
+        bool dirty = win_consume_ui_dirty();
+        bool has_drop = IsFileDropped();
+        bool mouse_down = IsMouseButtonDown(MOUSE_BUTTON_LEFT) || IsMouseButtonDown(MOUSE_BUTTON_RIGHT);
+        if (dirty || has_drop || mouse_down) {
+            app.active_until = now_t + 0.30;
+        }
+
+        bool need_render = (frame_num < 4 ||
+                            screenshot_path != NULL ||
+                            dpi_changed ||
+                            dirty ||
+                            has_drop ||
+                            mouse_down ||
+                            need_clay_reset ||
+                            app.anim_active ||
+                            snap_hash != app.last_snap_hash ||
+                            now_t < app.active_until);
+
+        if (!need_render) {
+            bool busy_bg = (snap->counts.active > 0 ||
+                            snap->tools.ytdlp.state == DT_TOOL_DOWNLOADING ||
+                            snap->tools.ytdlp.state == DT_TOOL_EXTRACTING ||
+                            snap->tools.ytdlp.state == DT_TOOL_UPDATING ||
+                            snap->tools.ffmpeg.state == DT_TOOL_DOWNLOADING ||
+                            snap->tools.ffmpeg.state == DT_TOOL_EXTRACTING ||
+                            snap->tools.deno.state == DT_TOOL_DOWNLOADING ||
+                            snap->tools.deno.state == DT_TOOL_EXTRACTING ||
+                            snap->update.state == DT_UPDATE_CHECKING ||
+                            snap->update.state == DT_UPDATE_DOWNLOADING ||
+                            snap->update.releases_loading ||
+                            snap->proxy_test.state == DT_PROXY_TEST_RUNNING ||
+                            snap->format_probe.state == DT_FMT_PROBE_LOADING);
+            uint32_t sleep_ms = busy_bg ? 100u : ((app.focused_input_id != 0 || toast_active) ? 250u : 500u);
+            tray_sleep_until_msg(sleep_ms);
+            PollInputEvents();
+            dt_snapshot_free(snap);
+            continue;
+        }
+
+        app.last_snap_hash = snap_hash;
+        app.anim_active = false;
+
+        if (dpi_changed) {
             unload_ui_fonts(ui_fonts, fonts_loaded);
             cur_dpi_scale = cur_dpi;
+            clay_set_dpi_scale(cur_dpi_scale);
             load_ui_fonts(ui_fonts, &fonts_loaded, cur_dpi_scale);
             Clay_ResetMeasureTextCache();
         }
@@ -714,7 +836,8 @@ int main(int argc, char **argv) {
         Vector2 mouse = GetMousePosition();
         Vector2 wheel = GetMouseWheelMoveV();
         float dt = GetFrameTime();
-        if (dt > 0.05f) dt = 0.05f;
+        if (dt <= 0.0f || dt > 0.05f) dt = 0.016f;
+        app.frame_dt = dt;
         Clay_SetPointerState((Clay_Vector2){ mouse.x, mouse.y }, IsMouseButtonDown(MOUSE_BUTTON_LEFT));
         Clay_SetLayoutDimensions((Clay_Dimensions){ (float)GetScreenWidth(), (float)GetScreenHeight() });
 
@@ -755,6 +878,8 @@ int main(int argc, char **argv) {
                 app.settings_scroll_y += (app.settings_scroll_target - app.settings_scroll_y) * k;
                 if (fabsf(app.settings_scroll_target - app.settings_scroll_y) < 0.25f) {
                     app.settings_scroll_y = app.settings_scroll_target;
+                } else {
+                    app.anim_active = true;
                 }
                 if (app.settings_scroll_y < min_y) app.settings_scroll_y = min_y;
                 if (app.settings_scroll_y > 0.0f) app.settings_scroll_y = 0.0f;

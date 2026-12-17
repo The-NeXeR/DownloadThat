@@ -153,7 +153,7 @@ static void draw_job_row(DtEngine *engine, const DtJobView *job, uint32_t idx, f
 
     float disp_prog = 0.0f;
     float fade = 1.0f;
-    lerp_job_row(job->id, job->progress_01, GetFrameTime(), &disp_prog, &fade);
+    lerp_job_row(job->id, job->progress_01, app.frame_dt, &disp_prog, &fade);
 
     Clay_ElementId row_id = CLAY_IDI("JobRow", idx);
     bool hovered = Clay_PointerOver(row_id);

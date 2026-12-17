@@ -6,15 +6,23 @@ typedef void (*DtCustomRenderFn)(const Clay_RenderCommand *cmd, void *user_ctx);
 
 static char *draw_str_buf = NULL;
 static int   draw_str_cap = 0;
+static float clay_dpi_scale = 1.0f;
+
+void clay_set_dpi_scale(float dpi_scale) {
+    clay_dpi_scale = (dpi_scale >= 1.0f) ? dpi_scale : 1.0f;
+}
 
 Clay_Dimensions measure_text_utf8(Clay_StringSlice text,
                                       Clay_TextElementConfig *config,
                                       void *userData) {
     Font *fonts = (Font *)userData;
     Font font = fonts[config->fontId];
-    if (!font.glyphs) font = GetFontDefault();
+    Font def_font = GetFontDefault();
+    if (!font.glyphs) font = def_font;
 
-    float scale = (font.baseSize > 0) ? ((float)config->fontSize / (float)font.baseSize) : 1.0f;
+    float scale = (font.baseSize > 0 && font.texture.id != def_font.texture.id)
+                      ? (1.0f / clay_dpi_scale)
+                      : ((font.baseSize > 0) ? ((float)config->fontSize / (float)font.baseSize) : 1.0f);
     float line_h = (config->lineHeight > 0) ? (float)config->lineHeight : (float)config->fontSize;
     float max_w = 0.0f;
     float cur_w = 0.0f;
@@ -87,10 +95,16 @@ void render_clay_cmds(Clay_RenderCommandArray renderCommands,
                                (size_t)textData->stringContents.length);
                     }
                     draw_str_buf[textData->stringContents.length] = '\0';
+                    Font def_font = GetFontDefault();
+                    float snap_x = roundf(renderCommand->boundingBox.x * clay_dpi_scale) / clay_dpi_scale;
+                    float snap_y = roundf(renderCommand->boundingBox.y * clay_dpi_scale) / clay_dpi_scale;
+                    float draw_sz = (fontToUse.baseSize > 0 && fontToUse.texture.id != def_font.texture.id)
+                                        ? ((float)fontToUse.baseSize / clay_dpi_scale)
+                                        : (float)textData->fontSize;
                     DrawTextEx(fontToUse,
                                draw_str_buf,
-                               (Vector2){ boundingBox.x, boundingBox.y },
-                               (float)textData->fontSize,
+                               (Vector2){ snap_x, snap_y },
+                               draw_sz,
                                (float)textData->letterSpacing,
                                CLAY_COLOR_TO_RAYLIB_COLOR(textData->textColor));
                 }

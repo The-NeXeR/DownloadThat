@@ -12,9 +12,6 @@
 #include <stdio.h>
 #include <string.h>
 
-__declspec(dllexport) DWORD NvOptimusEnablement = 0x00000001;
-__declspec(dllexport) int   AmdPowerXpressRequestHighPerformance = 1;
-
 typedef HRESULT (WINAPI *DwmSetWindowAttributeFn)(HWND, DWORD, LPCVOID, DWORD);
 
 #define DT_IDI_APP_ICON    101
@@ -51,6 +48,7 @@ static struct {
     bool              force_close;
     UINT              msg_taskbar_created;
     DtWin32TrayAction pending_action;
+    bool              ui_dirty;
     char              last_tip[128];
     ULONGLONG         last_tip_ms;
 } tray_state = { 0 };
@@ -69,6 +67,7 @@ void tray_restore_window(void) {
     BringWindowToTop(tray_state.hwnd);
     SetForegroundWindow(tray_state.hwnd);
     tray_state.hidden = false;
+    tray_state.ui_dirty = true;
 }
 
 void tray_hide_window(void) {
@@ -96,6 +95,36 @@ static void tray_register_icon(HWND hwnd) {
 
 static LRESULT CALLBACK tray_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
+        case WM_PAINT:
+        case WM_ERASEBKGND:
+        case WM_SIZE:
+        case WM_SIZING:
+        case WM_EXITSIZEMOVE:
+        case WM_ACTIVATE:
+        case WM_SETFOCUS:
+        case WM_KILLFOCUS:
+        case WM_SHOWWINDOW:
+        case WM_DPICHANGED:
+        case WM_DISPLAYCHANGE:
+        case WM_MOUSEMOVE:
+        case WM_MOUSELEAVE:
+        case WM_LBUTTONDOWN:
+        case WM_LBUTTONUP:
+        case WM_LBUTTONDBLCLK:
+        case WM_RBUTTONDOWN:
+        case WM_RBUTTONUP:
+        case WM_MBUTTONDOWN:
+        case WM_MBUTTONUP:
+        case WM_MOUSEWHEEL:
+        case WM_MOUSEHWHEEL:
+        case WM_KEYDOWN:
+        case WM_KEYUP:
+        case WM_SYSKEYDOWN:
+        case WM_SYSKEYUP:
+        case WM_CHAR:
+        case WM_DROPFILES:
+            tray_state.ui_dirty = true;
+            break;
         case WM_SYSCOMMAND: {
             if ((wp & 0xFFF0u) == SC_MINIMIZE && tray_state.minimize_to_tray && tray_state.tray_added) {
                 tray_hide_window();
@@ -249,7 +278,18 @@ void tray_setup(void *hwnd_ptr) {
     tray_state.orig_proc = (WNDPROC)SetWindowLongPtrW(hwnd, GWLP_WNDPROC, (LONG_PTR)tray_wnd_proc);
 
     tray_register_icon(hwnd);
+    tray_state.ui_dirty = true;
     tray_state.initialized = true;
+}
+
+bool win_consume_ui_dirty(void) {
+    bool dirty = tray_state.ui_dirty;
+    tray_state.ui_dirty = false;
+    return dirty;
+}
+
+bool win_is_minimized(void) {
+    return tray_state.hwnd != NULL && IsIconic(tray_state.hwnd) != FALSE;
 }
 
 void tray_sleep_until_msg(uint32_t timeout_ms) {

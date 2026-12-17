@@ -9,7 +9,7 @@
 extern "C" {
 #endif
 
-#define DT_APP_VERSION       "1.2.1"
+#define DT_APP_VERSION       "1.2.2"
 #define DT_GITHUB_REPO       "The-NeXeR/DownloadThat"
 #define DT_SPEED_HISTORY_LEN 120
 #define DT_MAX_URL           2048

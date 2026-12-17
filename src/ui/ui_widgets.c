@@ -181,7 +181,6 @@ void load_ui_fonts(Font fonts[FONT_COUNT], bool *from_file, float dpi_scale) {
         lut_ready = true;
     }
 
-    bool integer_dpi = (fabsf(dpi_scale - roundf(dpi_scale)) < 0.01f);
     for (int i = 0; i < FONT_COUNT; ++i) {
         int baked_px = (int)roundf((float)FONT_SIZES[i] * dpi_scale);
         GlyphInfo *glyphs = LoadFontData(file_data, data_size, baked_px, codepoints, cp_count, FONT_DEFAULT);
@@ -233,13 +232,13 @@ void load_ui_fonts(Font fonts[FONT_COUNT], bool *from_file, float dpi_scale) {
             *from_file = false;
             return;
         }
-        SetTextureFilter(fonts[i].texture, integer_dpi ? TEXTURE_FILTER_POINT : TEXTURE_FILTER_BILINEAR);
+        SetTextureFilter(fonts[i].texture, TEXTURE_FILTER_POINT);
     }
 
     if (own_data) UnloadFileData((unsigned char *)file_data);
     *from_file = true;
-    printf("INFO: FONT: Loaded 1:1 Nunito-Regular.ttf (%d slots, dpi %.2f, point=%d) from %s\n",
-           FONT_COUNT, (double)dpi_scale, integer_dpi ? 1 : 0, font_src);
+    printf("INFO: FONT: Loaded 1:1 Nunito-Regular.ttf (%d slots, dpi %.2f, point=1) from %s\n",
+           FONT_COUNT, (double)dpi_scale, font_src);
 }
 
 void unload_ui_fonts(Font fonts[FONT_COUNT], bool from_file) {
@@ -255,8 +254,18 @@ float lerp_switch(uint32_t id, bool on, float dt) {
     float target = on ? 1.0f : 0.0f;
     for (int i = 0; i < app.toggle_anim_count; ++i) {
         if (app.toggle_anims[i].id == id) {
-            float k = 1.0f - expf(-18.0f * dt);
-            app.toggle_anims[i].t += (target - app.toggle_anims[i].t) * k;
+            float diff = target - app.toggle_anims[i].t;
+            if (fabsf(diff) < 0.005f) {
+                app.toggle_anims[i].t = target;
+            } else {
+                float k = 1.0f - expf(-18.0f * dt);
+                app.toggle_anims[i].t += diff * k;
+                if (fabsf(target - app.toggle_anims[i].t) < 0.005f) {
+                    app.toggle_anims[i].t = target;
+                } else {
+                    app.anim_active = true;
+                }
+            }
             return app.toggle_anims[i].t;
         }
     }
@@ -272,12 +281,27 @@ void lerp_job_row(int64_t job_id, float target_prog, float dt, float *out_prog, 
 
     for (int i = 0; i < app.job_anim_count; ++i) {
         if (app.job_anims[i].id == job_id) {
-            if (target_prog < app.job_anims[i].prog - 0.05f) {
+            if (target_prog < app.job_anims[i].prog - 0.05f ||
+                fabsf(target_prog - app.job_anims[i].prog) < 0.002f) {
                 app.job_anims[i].prog = target_prog;
             } else {
                 app.job_anims[i].prog += (target_prog - app.job_anims[i].prog) * (1.0f - expf(-14.0f * dt));
+                if (fabsf(target_prog - app.job_anims[i].prog) < 0.002f) {
+                    app.job_anims[i].prog = target_prog;
+                } else {
+                    app.anim_active = true;
+                }
             }
-            app.job_anims[i].fade += (1.0f - app.job_anims[i].fade) * (1.0f - expf(-12.0f * dt));
+            if (fabsf(1.0f - app.job_anims[i].fade) < 0.005f) {
+                app.job_anims[i].fade = 1.0f;
+            } else {
+                app.job_anims[i].fade += (1.0f - app.job_anims[i].fade) * (1.0f - expf(-12.0f * dt));
+                if (fabsf(1.0f - app.job_anims[i].fade) < 0.005f) {
+                    app.job_anims[i].fade = 1.0f;
+                } else {
+                    app.anim_active = true;
+                }
+            }
             *out_prog = app.job_anims[i].prog;
             *out_fade = app.job_anims[i].fade;
             return;
@@ -286,6 +310,7 @@ void lerp_job_row(int64_t job_id, float target_prog, float dt, float *out_prog, 
     if (app.job_anim_count < DT_MAX_JOB_ANIMS) {
         app.job_anims[app.job_anim_count++] = (JobAnim){ .id = job_id, .prog = target_prog, .fade = 0.45f };
     }
+    app.anim_active = true;
     *out_prog = target_prog;
     *out_fade = 0.45f;
 }
@@ -331,20 +356,21 @@ void draw_custom_widget(const Clay_RenderCommand *cmd, void *ctx) {
             DrawRectangle((int)thumb_x, (int)(by + pad), (int)thumb_w, (int)thumb_h, thumb_col);
 
             Font f = d->label_font.glyphs ? d->label_font : GetFontDefault();
-            float fsz = (float)FONT_SIZES[FONT_TOGGLE];
+            float dpi = (cur_dpi_scale >= 1.0f) ? cur_dpi_scale : 1.0f;
+            float fsz = (d->label_font.glyphs && f.baseSize > 0)
+                            ? ((float)f.baseSize / dpi)
+                            : (float)FONT_SIZES[FONT_TOGGLE];
             Vector2 off_sz = MeasureTextEx(f, "OFF", fsz, 0.0f);
             Vector2 on_sz  = MeasureTextEx(f, "ON", fsz, 0.0f);
             Color off_col = (d->anim_t < 0.5f) ? to_raylib_color(COLORS.text_primary) : to_raylib_color(COLORS.text_secondary);
             Color on_col  = (d->anim_t >= 0.5f) ? to_raylib_color(COLORS.bg_main) : to_raylib_color(COLORS.text_secondary);
 
-            DrawTextEx(f, "OFF",
-                       (Vector2){ roundf(bx + pad + (thumb_w - off_sz.x) * 0.5f),
-                                  roundf(by + (bh - off_sz.y) * 0.5f) },
-                       fsz, 0.0f, off_col);
-            DrawTextEx(f, "ON",
-                       (Vector2){ roundf(bx + pad + thumb_w + (thumb_w - on_sz.x) * 0.5f),
-                                  roundf(by + (bh - on_sz.y) * 0.5f) },
-                       fsz, 0.0f, on_col);
+            float off_x = roundf((bx + pad + (thumb_w - off_sz.x) * 0.5f) * dpi) / dpi;
+            float off_y = roundf((by + (bh - off_sz.y) * 0.5f) * dpi) / dpi;
+            float on_x  = roundf((bx + pad + thumb_w + (thumb_w - on_sz.x) * 0.5f) * dpi) / dpi;
+            float on_y  = roundf((by + (bh - on_sz.y) * 0.5f) * dpi) / dpi;
+            DrawTextEx(f, "OFF", (Vector2){ off_x, off_y }, fsz, 0.0f, off_col);
+            DrawTextEx(f, "ON", (Vector2){ on_x, on_y }, fsz, 0.0f, on_col);
             break;
         }
         case DT_CUSTOM_SPARKLINE: {
@@ -450,7 +476,7 @@ bool ui_button(Clay_ElementId id, Clay_String label, BtnVariant var, bool disabl
 
 bool ui_switch(Clay_ElementId id, Clay_String label, bool *value) {
     bool changed = false;
-    float anim_t = lerp_switch(id.id, *value, GetFrameTime());
+    float anim_t = lerp_switch(id.id, *value, app.frame_dt);
 
     CLAY({
         .id = id,

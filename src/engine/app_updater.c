@@ -424,13 +424,12 @@ void dt_fill_builtin_whats_new(DtReleaseNote *out_note) {
     snprintf(out_note->version, sizeof(out_note->version), "%s", DT_APP_VERSION);
     snprintf(out_note->tag, sizeof(out_note->tag), "v%s", DT_APP_VERSION);
     snprintf(out_note->title, sizeof(out_note->title), "DownloadThat v%s", DT_APP_VERSION);
-    snprintf(out_note->published_at, sizeof(out_note->published_at), "2026-12-05");
+    snprintf(out_note->published_at, sizeof(out_note->published_at), "2026-12-17");
     snprintf(out_note->html_url, sizeof(out_note->html_url),
              "https://github.com/%s/releases/tag/v%s", DT_GITHUB_REPO, DT_APP_VERSION);
     snprintf(out_note->body, sizeof(out_note->body),
-             "### What's New\n"
-             "- Native Folder Picker: added a Browse... button next to Downloads Folder in Settings.\n"
-             "- Embed Art & Tags: optionally embed thumbnail cover art and metadata tags into downloads.\n"
-             "- Subtitles Support: download and embed subtitles with configurable language filters.\n"
-             "- SponsorBlock Integration: remove sponsor segments on YouTube downloads automatically.");
+             "### What's Fixed\n"
+             "- Integrated GPU Default: stopped forcing discrete GPU selection so Windows and drivers default to the integrated GPU.\n"
+             "- Idle Clock & GPU Optimization: switched to event-driven on-demand rendering, removed 4x MSAA overhead, and capped active rendering at 60 FPS.\n"
+             "- Crisp High-DPI Text: locked 1:1 physical-pixel glyph measurement and snapped text coordinates to eliminate blur on fractional DPI displays.");
 }

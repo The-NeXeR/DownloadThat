@@ -150,6 +150,10 @@ typedef struct AppState {
     float      gear_angle_deg;
     float      settings_scroll_y;
     float      settings_scroll_target;
+    bool       anim_active;
+    float      frame_dt;
+    double     active_until;
+    uint64_t   last_snap_hash;
     ToggleAnim toggle_anims[DT_MAX_TOGGLE_ANIMS];
     int        toggle_anim_count;
     JobAnim    job_anims[DT_MAX_JOB_ANIMS];
@@ -207,6 +211,7 @@ typedef void (*DtCustomRenderFn)(const Clay_RenderCommand *cmd, void *user_ctx);
 extern void Clay_Raylib_Initialize(int width, int height, const char *title, unsigned int flags);
 extern void render_clay_cmds(Clay_RenderCommandArray renderCommands, Font *fonts, DtCustomRenderFn custom_fn, void *custom_ctx);
 extern void close_raylib_window(void);
+extern void clay_set_dpi_scale(float dpi_scale);
 extern Clay_Dimensions measure_text_utf8(Clay_StringSlice text, Clay_TextElementConfig *config, void *userData);
 
 extern bool win_acquire_single_instance(void);
@@ -217,6 +222,8 @@ extern void tray_sync(bool has_active_downloads, bool minimize_to_tray, const ch
 extern void tray_restore_window(void);
 extern void tray_hide_window(void);
 extern bool tray_is_hidden(void);
+extern bool win_consume_ui_dirty(void);
+extern bool win_is_minimized(void);
 extern int  tray_next_action(void);
 extern bool tray_pop_close_prompt(void);
 extern void tray_allow_quit(void);
